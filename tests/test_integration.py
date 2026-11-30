@@ -167,11 +167,13 @@ def test_named_read_tools_follow_the_numeric_id_api(client) -> None:
     assert asyncio.run(runtime.mcp.call_tool("get_pool_status", {"name": name}))
     assert asyncio.run(runtime.mcp.call_tool("get_scrub", {"pool": name}))
     asyncio.run(runtime.mcp.call_tool("list_scrubs", {"pool": name}))
+    asyncio.run(runtime.mcp.call_tool("get_acl_template_by_path", {"path": f"/mnt/{name}"}))
 
     vms = vm.do_list_vms(client, limit=1)["items"]
     if vms:
         vm_name = vms[0]["name"]
         assert asyncio.run(runtime.mcp.call_tool("get_vm_status", {"name": vm_name}))
+        asyncio.run(runtime.mcp.call_tool("get_vm_console", {"name": vm_name}))
         asyncio.run(runtime.mcp.call_tool("list_vm_devices", {"name": vm_name}))
 
     disks = system.do_list_disks(client, limit=1)["items"]

@@ -88,8 +88,8 @@ def get_acl_template(name: Name) -> dict[str, Any]:
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
-def get_acl_template_by_path(path: Path) -> dict[str, Any]:
-    """Get the ACL template that applies to a path."""
+def get_acl_template_by_path(path: Path) -> list[dict[str, Any]]:
+    """List the ACL templates compatible with a path."""
     return runtime.get_client().call("filesystem.acltemplate.by_path", {"path": path})
 
 

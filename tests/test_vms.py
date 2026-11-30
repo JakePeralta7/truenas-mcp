@@ -32,6 +32,20 @@ def test_get_vm_status_resolves_the_numeric_id() -> None:
     assert client.calls[-1].args == (3,)
 
 
+def test_get_vm_console_returns_the_console_string() -> None:
+    client = make_client(
+        rows={"vm": [{"id": 3, "name": "ubuntu"}]},
+        responses={"vm.get_console": "3_ubuntu"},
+    )
+    runtime.set_client(client)
+
+    result = call_tool("get_vm_console", {"name": "ubuntu"})
+
+    assert client.calls[-1].path == "vm.get_console"
+    assert client.calls[-1].args == (3,)
+    assert result.structured_content == {"result": "3_ubuntu"}
+
+
 def test_list_vm_devices_filters_by_numeric_id() -> None:
     client = make_client(
         rows={"vm": [{"id": 3, "name": "ubuntu"}]},

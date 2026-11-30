@@ -168,7 +168,7 @@ the model; passwords, API keys, SSH keys and file contents are never logged.
 | `export_pool` | Export a pool, optionally cascading to busy datasets. |
 | `get_acl` | Get the filesystem ACL for a path. |
 | `get_acl_template` | Get one ACL template by name. |
-| `get_acl_template_by_path` | Get the ACL template that applies to a path. |
+| `get_acl_template_by_path` | List the ACL templates compatible with a path. |
 | `get_app` | Get one installed application by name. |
 | `get_app_latest` | Get the latest catalog version for an application. |
 | `get_boot_environment` | Get one boot environment. |
@@ -197,7 +197,7 @@ the model; passwords, API keys, SSH keys and file contents are never logged.
 | `get_user` | Get one user by username. |
 | `get_vm` | Get one virtual machine by name. |
 | `get_vm_available_memory` | Get memory available for VM allocation. |
-| `get_vm_console` | Get console connection information for a virtual machine. |
+| `get_vm_console` | Get the console connection string for a virtual machine. |
 | `get_vm_display_web_uri` | Get the web display URI for a VM's VNC/SPICE console. |
 | `get_vm_status` | Get the power state of a virtual machine. |
 | `group_has_password_enabled_user` | Report whether a group has at least one password-enabled user. |

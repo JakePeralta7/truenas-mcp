@@ -64,8 +64,8 @@ def get_vm_status(name: VmName) -> dict[str, Any]:
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
-def get_vm_console(name: VmName) -> dict[str, Any]:
-    """Get console connection information for a virtual machine."""
+def get_vm_console(name: VmName) -> str:
+    """Get the console connection string for a virtual machine."""
     client = runtime.get_client()
     return client.call("vm.get_console", _vm_id(client, name))
 

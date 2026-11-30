@@ -94,13 +94,14 @@ def test_get_acl_template_resolves_the_numeric_id() -> None:
 
 
 def test_get_acl_template_by_path_sends_a_payload() -> None:
-    client = make_client()
+    client = make_client(responses={"filesystem.acltemplate.by_path": [{"name": "NFS4_OPEN"}]})
     runtime.set_client(client)
 
-    call_tool("get_acl_template_by_path", {"path": "/mnt/tank"})
+    result = call_tool("get_acl_template_by_path", {"path": "/mnt/tank"})
 
     assert client.calls[0].path == "filesystem.acltemplate.by_path"
     assert client.calls[0].args == ({"path": "/mnt/tank"},)
+    assert result.structured_content == {"result": [{"name": "NFS4_OPEN"}]}
 
 
 def test_stat_is_available_in_read_only_mode() -> None:
