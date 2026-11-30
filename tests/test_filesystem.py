@@ -68,7 +68,39 @@ def test_list_directory_passes_options() -> None:
     )
 
     assert client.calls[0].path == "filesystem.listdir"
-    assert client.calls[0].args == ("/mnt/tank", {"select": ["name"]})
+    assert client.calls[0].args == ("/mnt/tank", [], {"select": ["name"]})
+
+
+def test_get_acl_passes_simplified_and_resolve_ids() -> None:
+    client = make_client()
+    runtime.set_client(client)
+
+    call_tool(
+        "get_acl",
+        {"path": "/mnt/tank", "simplified": False, "resolve_ids": True},
+    )
+
+    assert client.calls[0].args == ("/mnt/tank", False, True)
+
+
+def test_get_acl_template_resolves_the_numeric_id() -> None:
+    client = make_client(rows={"filesystem.acltemplate": [{"id": 7, "name": "NFS4_OPEN"}]})
+    runtime.set_client(client)
+
+    call_tool("get_acl_template", {"name": "NFS4_OPEN"})
+
+    assert client.calls[-1].path == "filesystem.acltemplate.get_instance"
+    assert client.calls[-1].args == (7,)
+
+
+def test_get_acl_template_by_path_sends_a_payload() -> None:
+    client = make_client()
+    runtime.set_client(client)
+
+    call_tool("get_acl_template_by_path", {"path": "/mnt/tank"})
+
+    assert client.calls[0].path == "filesystem.acltemplate.by_path"
+    assert client.calls[0].args == ({"path": "/mnt/tank"},)
 
 
 def test_stat_is_available_in_read_only_mode() -> None:

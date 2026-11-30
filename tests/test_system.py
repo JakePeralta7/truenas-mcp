@@ -19,13 +19,65 @@ def test_get_system_info_calls_system_info() -> None:
     assert client.calls[0].path == "system.info"
 
 
-def test_get_fips_enabled_reads_security_info() -> None:
-    client = make_client(responses={"system.security.info": {"fips_enabled": True}})
+def test_get_fips_enabled_reads_the_namespaced_method() -> None:
+    client = make_client(responses={"system.security.info.fips_enabled": True})
     runtime.set_client(client)
 
     call_tool("get_fips_enabled", {})
 
-    assert client.calls[0].path == "system.security.info"
+    assert client.calls[0].path == "system.security.info.fips_enabled"
+
+
+def test_get_system_security_info_combines_config_and_fips() -> None:
+    client = make_client(
+        responses={
+            "system.security.config": {"id": 1},
+            "system.security.info.fips_available": True,
+            "system.security.info.fips_enabled": False,
+        }
+    )
+    runtime.set_client(client)
+
+    call_tool("get_system_security_info", {})
+
+    assert [call.path for call in client.calls] == [
+        "system.security.config",
+        "system.security.info.fips_available",
+        "system.security.info.fips_enabled",
+    ]
+
+
+def test_get_boot_environment_uses_a_query() -> None:
+    client = make_client(rows={"boot.environment": [{"id": "23.10.2"}]})
+    runtime.set_client(client)
+
+    call_tool("get_boot_environment", {"name": "23.10.2"})
+
+    assert client.calls[0].path == "boot.environment"
+    assert client.calls[0].args[0] == [["id", "=", "23.10.2"]]
+
+
+def test_get_disk_info_picks_the_disk_by_name() -> None:
+    client = make_client(responses={"device.get_info": {"sda": {"name": "sda", "size": 1}}})
+    runtime.set_client(client)
+
+    call_tool("get_disk_info", {"name": "sda"})
+
+    assert client.calls[0].path == "device.get_info"
+    assert client.calls[0].args == ({"type": "DISK"},)
+
+
+def test_get_disk_temperature_alerts_defaults_to_every_disk() -> None:
+    client = make_client(
+        rows={"disk": [{"name": "sda"}, {"name": "sdb"}]},
+        responses={"disk.temperature_alerts": []},
+    )
+    runtime.set_client(client)
+
+    call_tool("get_disk_temperature_alerts", {})
+
+    assert client.calls[-1].path == "disk.temperature_alerts"
+    assert client.calls[-1].args == (["sda", "sdb"],)
 
 
 def test_list_disks_returns_envelope_and_filters() -> None:
@@ -76,8 +128,8 @@ def test_create_ntp_server_builds_body() -> None:
     assert body["iburst"] is True
 
 
-def test_list_system_country_choices_returns_list() -> None:
-    client = make_client(responses={"system.general.country_choices": [{"code": "US"}]})
+def test_list_system_country_choices_returns_a_mapping() -> None:
+    client = make_client(responses={"system.general.country_choices": {"US": "United States"}})
     runtime.set_client(client)
 
     call_tool("list_system_country_choices", {})

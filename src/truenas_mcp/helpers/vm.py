@@ -6,11 +6,16 @@ from typing import Any
 
 from truenas_mcp import runtime
 from truenas_mcp.client import TruenasClientHandle, build_filters
-from truenas_mcp.helpers._shared import job_call, one, paged
+from truenas_mcp.helpers._shared import job_call, one, paged, resolve_id
 from truenas_mcp.results import ListResult, WriteResult
 from truenas_mcp.schema import Confirm, Id, Limit, Offset, Properties, VmName, Wait
 
 # --- Reads -----------------------------------------------------------------
+
+
+def _vm_id(client: TruenasClientHandle, name: str) -> int:
+    """Resolve a VM name to the numeric id v27 methods take."""
+    return resolve_id(client, "vm", build_filters(name=name), f"VM {name!r}")
 
 
 def do_list_vms(
@@ -53,61 +58,65 @@ def get_vm(name: VmName) -> dict[str, Any]:
 @runtime.truenas_errors
 def get_vm_status(name: VmName) -> dict[str, Any]:
     """Get the power state of a virtual machine."""
-    return runtime.get_client().call("vm.status", name)
+    client = runtime.get_client()
+    return client.call("vm.status", _vm_id(client, name))
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
 def get_vm_console(name: VmName) -> dict[str, Any]:
     """Get console connection information for a virtual machine."""
-    return runtime.get_client().call("vm.get_console", name)
+    client = runtime.get_client()
+    return client.call("vm.get_console", _vm_id(client, name))
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
 def get_vm_display_web_uri(name: VmName) -> dict[str, Any]:
     """Get the web display URI for a VM's VNC/SPICE console."""
-    return runtime.get_client().call("vm.get_display_web_uri", name)
+    client = runtime.get_client()
+    return client.call("vm.get_display_web_uri", _vm_id(client, name))
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
 def list_vm_devices(name: VmName) -> list[dict[str, Any]]:
     """List devices attached to a virtual machine."""
-    return runtime.get_client().call("vm.device.query", build_filters(vm=name))
+    client = runtime.get_client()
+    return client.call("vm.device.query", build_filters(vm=_vm_id(client, name)))
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
-def get_vm_available_memory() -> dict[str, Any]:
+def get_vm_available_memory() -> int:
     """Get memory available for VM allocation."""
     return runtime.get_client().call("vm.get_available_memory")
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
-def list_vm_cpu_model_choices() -> list[dict[str, Any]]:
+def list_vm_cpu_model_choices() -> dict[str, str]:
     """List CPU model choices for VMs."""
     return runtime.get_client().call("vm.cpu_model_choices")
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
-def list_vm_guest_architecture_choices() -> list[dict[str, Any]]:
+def list_vm_guest_architecture_choices() -> dict[str, list[str]]:
     """List guest architecture and machine choices."""
     return runtime.get_client().call("vm.guest_architecture_and_machine_choices")
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
-def list_vm_bootloader_ovmf_choices() -> list[dict[str, Any]]:
+def list_vm_bootloader_ovmf_choices() -> dict[str, str]:
     """List OVMF bootloader choices."""
     return runtime.get_client().call("vm.bootloader_ovmf_choices")
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
-def list_vm_resolution_choices() -> list[dict[str, Any]]:
+def list_vm_resolution_choices() -> dict[str, str]:
     """List display resolution choices."""
     return runtime.get_client().call("vm.resolution_choices")
 

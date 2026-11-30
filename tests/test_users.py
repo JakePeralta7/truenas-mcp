@@ -76,6 +76,19 @@ def test_set_user_password_sends_values() -> None:
     assert client.calls[0].args == ("alice", "new")
 
 
+def test_group_has_password_enabled_user_resolves_the_gid() -> None:
+    client = make_client(
+        rows={"group": [{"id": 41, "gid": 0, "name": "root"}]},
+        responses={"group.has_password_enabled_user": True},
+    )
+    runtime.set_client(client)
+
+    call_tool("group_has_password_enabled_user", {"name": "root"})
+
+    assert client.calls[-1].path == "group.has_password_enabled_user"
+    assert client.calls[-1].args == ([0],)
+
+
 def test_list_groups_returns_envelope() -> None:
     client = make_client(rows={"group": [{"name": "wheel"}]})
 

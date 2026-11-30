@@ -28,6 +28,29 @@ def test_list_app_images_queries_image_namespace() -> None:
     assert client.calls[0].path == "app.image.query"
 
 
+def test_get_app_latest_filters_by_name() -> None:
+    client = make_client(responses={"app.latest": [{"name": "plex", "version": "1.2"}]})
+    runtime.set_client(client)
+
+    call_tool("get_app_latest", {"name": "plex"})
+
+    assert client.calls[0].path == "app.latest"
+    assert client.calls[0].args == ([["name", "=", "plex"]], {})
+
+
+def test_list_outdated_app_images_aggregates_every_app() -> None:
+    client = make_client(
+        rows={"app": [{"name": "plex"}, {"name": "sonarr"}]},
+        responses={"app.outdated_docker_images": ["image:1"]},
+    )
+    runtime.set_client(client)
+
+    call_tool("list_outdated_app_images", {})
+
+    app_names = [call.args[0] for call in client.calls if call.path == "app.outdated_docker_images"]
+    assert app_names == ["plex", "sonarr"]
+
+
 def test_start_app() -> None:
     client = make_client()
     runtime.set_client(client)

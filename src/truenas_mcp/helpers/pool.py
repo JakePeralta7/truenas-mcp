@@ -8,11 +8,10 @@ from truenas_mcp import runtime
 from truenas_mcp.client import (
     TruenasClientHandle,
     build_filters,
-    build_options,
     validate_page,
 )
-from truenas_mcp.helpers._shared import job_call, one, paged
-from truenas_mcp.results import ListResult, WriteResult, list_result
+from truenas_mcp.helpers._shared import job_call, one, paged, resolve_id
+from truenas_mcp.results import ListResult, WriteResult
 from truenas_mcp.schema import (
     Confirm,
     DatasetName,
@@ -73,7 +72,9 @@ def get_pool(name: PoolName) -> dict[str, Any]:
 @runtime.truenas_errors
 def get_pool_status(name: PoolName) -> dict[str, Any]:
     """Get pool health and vdev topology."""
-    return runtime.get_client().call("pool.get_instance", name)
+    client = runtime.get_client()
+    pool_id = resolve_id(client, "pool", build_filters(name=name), f"Pool {name!r}")
+    return client.call("pool.get_instance", pool_id)
 
 
 # --- Datasets --------------------------------------------------------------
@@ -147,16 +148,15 @@ def do_list_snapshots(
     offset: int = 0,
 ) -> ListResult:
     limit, offset = validate_page(limit, offset, client.settings.max_rows)
-    options = build_options(limit=limit + 1, offset=offset)
-    # Pool.dataset.snapshot_query takes the dataset separately from filters.
-    rows = client.call(
-        "pool.dataset.snapshot_query",
-        dataset,
-        build_filters(name=name),
-        options,
+    # ``pool.snapshot`` is filterable and replaces the removed
+    # ``pool.dataset.snapshot_query`` in TrueNAS 27.
+    return paged(
+        client,
+        "pool.snapshot",
+        filters=build_filters(dataset=dataset, name=name),
+        limit=limit,
+        offset=offset,
     )
-    query_id = runtime.current_query_id() or runtime.new_correlation_id()
-    return list_result(list(rows or []), limit=limit, offset=offset, query_id=query_id)
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
@@ -219,10 +219,16 @@ def do_list_scrubs(
     limit: int = 50,
     offset: int = 0,
 ) -> ListResult:
+    filters: list[Any] = []
+    if pool is not None:
+        # ``pool.scrub.pool`` is the numeric pool id, not the pool name.
+        filters = build_filters(
+            pool=resolve_id(client, "pool", build_filters(name=pool), f"Pool {pool!r}")
+        )
     return paged(
         client,
         "pool.scrub",
-        filters=build_filters(pool=pool),
+        filters=filters,
         limit=limit,
         offset=offset,
     )
@@ -240,10 +246,11 @@ def list_scrubs(
 
 
 def do_get_scrub(client: TruenasClientHandle, pool: str) -> dict[str, Any]:
+    pool_id = resolve_id(client, "pool", build_filters(name=pool), f"Pool {pool!r}")
     return one(
         client,
         "pool.scrub",
-        build_filters(pool=pool),
+        build_filters(pool=pool_id),
         f"Scrub for pool {pool!r}",
     )
 

@@ -28,6 +28,26 @@ def test_get_smb_share_not_found() -> None:
     assert "NOT_FOUND" in str(caught.value)
 
 
+def test_get_smb_acl_sends_the_share_name() -> None:
+    client = make_client()
+    runtime.set_client(client)
+
+    call_tool("get_smb_acl", {"share_name": "media"})
+
+    assert client.calls[0].path == "sharing.smb.getacl"
+    assert client.calls[0].args == ({"share_name": "media"},)
+
+
+def test_get_nfs_share_not_found() -> None:
+    client = make_client(rows={"sharing.nfs": []})
+    runtime.set_client(client)
+
+    with pytest.raises(ToolError) as caught:
+        call_tool("get_nfs_share", {"id": 99})
+
+    assert "NOT_FOUND" in str(caught.value)
+
+
 def test_create_nfs_share_requires_networks() -> None:
     runtime.set_client(make_client())
     with pytest.raises(ToolError) as caught:

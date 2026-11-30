@@ -9,6 +9,10 @@ Built with the official [`mcp`](https://pypi.org/project/mcp/) SDK v2 and
 [`pytruenas`](https://pypi.org/project/pytruenas/). Connection details come
 from environment variables; one authenticated client serves the process.
 
+Targets the **TrueNAS 27** middleware API: name-based tools resolve the
+numeric ids that v27 methods take, and model-payload methods receive the
+dict their schema declares.
+
 > **Safety model:** reads are always available. Write tools are only
 > registered when `TRUENAS_READ_ONLY=false`. Destructive tools additionally
 > require `confirm=true`, and long-running middleware operations expose
@@ -170,7 +174,7 @@ the model; passwords, API keys, SSH keys and file contents are never logged.
 | `get_boot_environment` | Get one boot environment. |
 | `get_dataset` | Get one dataset by full name. |
 | `get_disk_info` | Get detailed hardware information for one disk. |
-| `get_disk_temperature_alerts` | Get current disk temperature alerts. |
+| `get_disk_temperature_alerts` | Get disk temperature alerts (all disks by default). |
 | `get_fips_available` | Report whether FIPS mode is available. |
 | `get_fips_enabled` | Report whether FIPS mode is enabled. |
 | `get_group` | Get one group by name. |
@@ -182,7 +186,7 @@ the model; passwords, API keys, SSH keys and file contents are never logged.
 | `get_pool` | Get one pool by name. |
 | `get_pool_status` | Get pool health and vdev topology. |
 | `get_scrub` | Get the scrub task for one pool. |
-| `get_smb_acl` | Get the SMB ACL for a path. |
+| `get_smb_acl` | Get the SMB share ACL for a share. |
 | `get_smb_config` | Get global SMB configuration. |
 | `get_smb_presets` | Get SMB share presets. |
 | `get_smb_share` | Get one SMB share by name. |
@@ -224,7 +228,7 @@ the model; passwords, API keys, SSH keys and file contents are never logged.
 | `list_nfs_bindip_choices` | List bind-IP choices for NFS. |
 | `list_nfs_shares` | List NFS shares (paginated). |
 | `list_ntp_servers` | List NTP servers (paginated). |
-| `list_outdated_app_images` | List Docker images used by apps that are outdated. |
+| `list_outdated_app_images` | List Docker images used by apps that are outdated (optionally one app). |
 | `list_pools` | List storage pools (paginated). |
 | `list_scrubs` | List scrub tasks (paginated). |
 | `list_smb_bindip_choices` | List bind-IP choices for SMB. |

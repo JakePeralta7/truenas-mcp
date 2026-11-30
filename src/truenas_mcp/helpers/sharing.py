@@ -74,14 +74,14 @@ def get_smb_config() -> dict[str, Any]:
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
-def list_smb_bindip_choices() -> list[str]:
+def list_smb_bindip_choices() -> dict[str, str]:
     """List bind-IP choices for SMB."""
     return runtime.get_client().call("smb.bindip_choices")
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
-def list_smb_unixcharset_choices() -> list[str]:
+def list_smb_unixcharset_choices() -> dict[str, str]:
     """List Unix charset choices for SMB."""
     return runtime.get_client().call("smb.unixcharset_choices")
 
@@ -95,9 +95,9 @@ def get_smb_presets() -> dict[str, Any]:
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
-def get_smb_acl(path: Path) -> dict[str, Any]:
-    """Get the SMB ACL for a path."""
-    return runtime.get_client().call("sharing.smb.getacl", path)
+def get_smb_acl(share_name: ShareName) -> dict[str, Any]:
+    """Get the SMB share ACL for a share."""
+    return runtime.get_client().call("sharing.smb.getacl", {"share_name": share_name})
 
 
 # --- SMB writes ------------------------------------------------------------
@@ -242,12 +242,17 @@ def list_nfs_shares(
 @runtime.truenas_errors
 def get_nfs_share(id: Id) -> dict[str, Any]:
     """Get one NFS share by id."""
-    return runtime.get_client().call("sharing.nfs.get_instance", id)
+    return one(
+        runtime.get_client(),
+        "sharing.nfs",
+        build_filters(id=id),
+        f"NFS share {id}",
+    )
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
-def list_nfs_bindip_choices() -> list[str]:
+def list_nfs_bindip_choices() -> dict[str, str]:
     """List bind-IP choices for NFS."""
     return runtime.get_client().call("nfs.bindip_choices")
 

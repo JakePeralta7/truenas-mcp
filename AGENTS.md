@@ -66,6 +66,31 @@ piped to `python -` over inline `python -c "..."` quoting.
 - `client.download(method, *args)` / `client.upload(data, method, *args)` are
   the filesystem side channels; `read_file`/`write_file` use them.
 
+## TrueNAS 27 API conventions
+
+- The tools target TrueNAS 27. Several v27 methods take a numeric object
+  **id** even though the MCP tools are name based (`pool.get_instance`,
+  `vm.status`/`get_console`/`get_display_web_uri`, `filesystem.acltemplate
+  .get_instance`, `vm.device.query`'s `vm` filter). Resolve it with
+  `_shared.resolve_id` / `do_get_*` — never pass a name.
+- Some v27 methods take a **single model dict** as their one argument:
+  `filesystem.acltemplate.by_path({"path": path})`,
+  `sharing.smb.getacl({"share_name": name})`,
+  `device.get_info({"type": "DISK"})`. Do not spread the dict into
+  positional arguments.
+- Filesystem reads use the v27 arities:
+  `filesystem.stat(path)`, `filesystem.listdir(path, filters, options)`,
+  `filesystem.getacl(path, simplified, resolve_ids)`, and
+  `filesystem.get(path)` behind the download side channel.
+- `pool.dataset.snapshot_query` no longer exists; snapshots come from
+  `pool.snapshot.query`. `system.security.info` is a namespace with
+  `fips_available` / `fips_enabled` methods, not a single method.
+- A tool's return annotation must match the value the middleware actually
+  returns (`dict[str, str]` for choice maps, `list[int]` for used ports, `int`
+  for available memory). The MCP SDK rejects a mismatch with a bare
+  `UnexpectedToolError` that carries no detail, so a wrong annotation looks
+  like a silent failure. Cover new tools in the integration sweep.
+
 ## Tool conventions
 
 - Query-backed list tools return the `ListResult` envelope:

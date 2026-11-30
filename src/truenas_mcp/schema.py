@@ -124,10 +124,32 @@ Options = Annotated[
     Field(description="Additional TrueNAS middleware options for this call."),
 ]
 
+Simplified = Annotated[
+    bool,
+    Field(
+        description="Return simplified/basic permission sets instead of advanced ACL entries.",
+    ),
+]
+
+ResolveIds = Annotated[
+    bool,
+    Field(description="Resolve user and group ids in the ACL to names."),
+]
+
+DiskNames = Annotated[
+    list[str] | None,
+    Field(
+        description=(
+            "Disk device names (e.g. sda). Defaults to every physical disk on the appliance."
+        ),
+    ),
+]
+
 __all__ = [
     "AppName",
     "Confirm",
     "DatasetName",
+    "DiskNames",
     "GroupName",
     "Id",
     "Limit",
@@ -137,7 +159,9 @@ __all__ = [
     "Path",
     "PoolName",
     "Properties",
+    "ResolveIds",
     "ShareName",
+    "Simplified",
     "SnapshotName",
     "Username",
     "VmName",

@@ -5,9 +5,18 @@ from __future__ import annotations
 from typing import Any
 
 from truenas_mcp import runtime
-from truenas_mcp.helpers._shared import job_call
+from truenas_mcp.client import build_filters
+from truenas_mcp.helpers._shared import job_call, resolve_id
 from truenas_mcp.results import WriteResult, write_result
-from truenas_mcp.schema import Confirm, Name, Options, Path, Wait
+from truenas_mcp.schema import (
+    Confirm,
+    Name,
+    Options,
+    Path,
+    ResolveIds,
+    Simplified,
+    Wait,
+)
 
 _DEFAULT_MAX_READ_BYTES = 1_000_000
 
@@ -19,7 +28,7 @@ _DEFAULT_MAX_READ_BYTES = 1_000_000
 @runtime.truenas_errors
 def list_directory(path: Path, options: Options | None = None) -> list[dict[str, Any]]:
     """List directory entries; pass options.select for non-ZFS paths."""
-    return runtime.get_client().call("filesystem.listdir", path, options or {})
+    return runtime.get_client().call("filesystem.listdir", path, [], options or {})
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
@@ -27,10 +36,9 @@ def list_directory(path: Path, options: Options | None = None) -> list[dict[str,
 def read_file(
     path: Path,
     max_bytes: int = _DEFAULT_MAX_READ_BYTES,
-    options: Options | None = None,
 ) -> str:
     """Read a UTF-8 text file through the download side channel."""
-    data = runtime.get_client().download("filesystem.get", path, options or {})
+    data = runtime.get_client().download("filesystem.get", path)
     if len(data) > max_bytes:
         raise runtime.TruenasMcpError(
             "FILE_TOO_LARGE",
@@ -41,16 +49,20 @@ def read_file(
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
-def stat(path: Path, options: Options | None = None) -> dict[str, Any]:
+def stat(path: Path) -> dict[str, Any]:
     """Get file or directory status."""
-    return runtime.get_client().call("filesystem.stat", path, options or {})
+    return runtime.get_client().call("filesystem.stat", path)
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
-def get_acl(path: Path, options: Options | None = None) -> dict[str, Any]:
+def get_acl(
+    path: Path,
+    simplified: Simplified = True,
+    resolve_ids: ResolveIds = False,
+) -> dict[str, Any]:
     """Get the filesystem ACL for a path."""
-    return runtime.get_client().call("filesystem.getacl", path, options or {})
+    return runtime.get_client().call("filesystem.getacl", path, simplified, resolve_ids)
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
@@ -64,14 +76,21 @@ def list_acl_templates() -> list[dict[str, Any]]:
 @runtime.truenas_errors
 def get_acl_template(name: Name) -> dict[str, Any]:
     """Get one ACL template by name."""
-    return runtime.get_client().call("filesystem.acltemplate.get_instance", name)
+    client = runtime.get_client()
+    template_id = resolve_id(
+        client,
+        "filesystem.acltemplate",
+        build_filters(name=name),
+        f"ACL template {name!r}",
+    )
+    return client.call("filesystem.acltemplate.get_instance", template_id)
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
 def get_acl_template_by_path(path: Path) -> dict[str, Any]:
     """Get the ACL template that applies to a path."""
-    return runtime.get_client().call("filesystem.acltemplate.by_path", path)
+    return runtime.get_client().call("filesystem.acltemplate.by_path", {"path": path})
 
 
 # --- Writes ----------------------------------------------------------------

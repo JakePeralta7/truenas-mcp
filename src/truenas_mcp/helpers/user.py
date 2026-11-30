@@ -83,7 +83,7 @@ def get_next_uid() -> int:
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
-def list_user_shell_choices() -> list[str]:
+def list_user_shell_choices() -> dict[str, str]:
     """List login shells accepted by user tools."""
     return runtime.get_client().call("user.shell_choices")
 
@@ -159,7 +159,12 @@ def get_next_gid() -> int:
 @runtime.truenas_errors
 def group_has_password_enabled_user(name: GroupName) -> bool:
     """Report whether a group has at least one password-enabled user."""
-    return bool(runtime.get_client().call("group.has_password_enabled_user", name))
+    client = runtime.get_client()
+    group = one(client, "group", build_filters(name=name), f"Group {name!r}")
+    gid = group.get("gid")
+    if not isinstance(gid, int) or isinstance(gid, bool):
+        raise runtime.TruenasMcpError("NOT_FOUND", f"Group {name!r} has no numeric gid")
+    return bool(client.call("group.has_password_enabled_user", [gid]))
 
 
 # --- User writes -----------------------------------------------------------

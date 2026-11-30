@@ -72,17 +72,47 @@ def test_list_datasets_uppercases_type() -> None:
     assert client.calls[0].args[0] == [["type", "=", "FILESYSTEM"]]
 
 
-def test_list_snapshots_passes_dataset_separately() -> None:
+def test_list_snapshots_queries_pool_snapshot() -> None:
     client = make_client()
 
     pool.do_list_snapshots(client, dataset="tank/data", name="daily")
 
-    assert client.calls[0].path == "pool.dataset.snapshot_query"
+    assert client.calls[0].path == "pool.snapshot"
     assert client.calls[0].args == (
-        "tank/data",
-        [["name", "=", "daily"]],
+        [["dataset", "=", "tank/data"], ["name", "=", "daily"]],
         {"limit": 51, "offset": 0},
     )
+
+
+def test_get_pool_status_resolves_the_numeric_id() -> None:
+    client = make_client(
+        rows={"pool": [{"id": 5, "name": "tank"}]},
+        responses={"pool.get_instance": {"id": 5}},
+    )
+    runtime.set_client(client)
+
+    call_tool("get_pool_status", {"name": "tank"})
+
+    assert client.calls[-1].path == "pool.get_instance"
+    assert client.calls[-1].args == (5,)
+
+
+def test_list_scrubs_filters_by_numeric_pool_id() -> None:
+    client = make_client(rows={"pool": [{"id": 5, "name": "tank"}]})
+
+    pool.do_list_scrubs(client, pool="tank")
+
+    assert client.calls[-1].path == "pool.scrub"
+    assert client.calls[-1].args[0] == [["pool", "=", 5]]
+
+
+def test_get_scrub_filters_by_numeric_pool_id() -> None:
+    client = make_client(
+        rows={"pool": [{"id": 5, "name": "tank"}], "pool.scrub": [{"id": 1, "pool": 5}]}
+    )
+
+    assert pool.do_get_scrub(client, "tank") == {"id": 1, "pool": 5}
+    assert client.calls[-1].args[0] == [["pool", "=", 5]]
 
 
 def test_create_pool_requires_confirmation() -> None:

@@ -6,10 +6,11 @@ from typing import Any
 
 from truenas_mcp import runtime
 from truenas_mcp.client import TruenasClientHandle, build_filters
-from truenas_mcp.helpers._shared import job_call, paged
+from truenas_mcp.helpers._shared import job_call, one, paged
 from truenas_mcp.results import ListResult, WriteResult
 from truenas_mcp.schema import (
     Confirm,
+    DiskNames,
     Id,
     Limit,
     Name,
@@ -39,7 +40,12 @@ def get_system_general_config() -> dict[str, Any]:
 @runtime.truenas_errors
 def get_system_security_info() -> dict[str, Any]:
     """Get security information (including FIPS state)."""
-    return runtime.get_client().call("system.security.info")
+    client = runtime.get_client()
+    return {
+        "config": client.call("system.security.config"),
+        "fips_available": bool(client.call("system.security.info.fips_available")),
+        "fips_enabled": bool(client.call("system.security.info.fips_enabled")),
+    }
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
@@ -53,16 +59,14 @@ def get_system_security_config() -> dict[str, Any]:
 @runtime.truenas_errors
 def get_fips_available() -> bool:
     """Report whether FIPS mode is available."""
-    info = runtime.get_client().call("system.security.info") or {}
-    return bool(info.get("fips_available"))
+    return bool(runtime.get_client().call("system.security.info.fips_available"))
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
 def get_fips_enabled() -> bool:
     """Report whether FIPS mode is enabled."""
-    info = runtime.get_client().call("system.security.info") or {}
-    return bool(info.get("fips_enabled"))
+    return bool(runtime.get_client().call("system.security.info.fips_enabled"))
 
 
 # --- NTP -------------------------------------------------------------------
@@ -83,7 +87,7 @@ def list_ntp_servers(limit: Limit = 50, offset: Offset = 0) -> ListResult:
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
-def list_system_country_choices() -> list[dict[str, Any]]:
+def list_system_country_choices() -> dict[str, str]:
     """List country choices accepted by system and certificate tools."""
     return runtime.get_client().call("system.general.country_choices")
 
@@ -122,16 +126,24 @@ def list_disks(
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
-def get_disk_temperature_alerts() -> dict[str, Any]:
+def get_disk_temperature_alerts(names: DiskNames = None) -> list[dict[str, Any]]:
     """Get current disk temperature alerts."""
-    return runtime.get_client().call("disk.temperature_alerts")
+    client = runtime.get_client()
+    if not names:
+        names = [row["name"] for row in client.query("disk")]
+    return client.call("disk.temperature_alerts", names)
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
 def get_disk_info(name: Name) -> dict[str, Any]:
     """Get detailed hardware information for one disk."""
-    return runtime.get_client().call("device.get_info", name)
+    client = runtime.get_client()
+    disks = client.call("device.get_info", {"type": "DISK"})
+    info = disks.get(name) if isinstance(disks, dict) else None
+    if not isinstance(info, dict):
+        raise runtime.TruenasMcpError("NOT_FOUND", f"Disk {name!r} not found")
+    return info
 
 
 # --- Network ---------------------------------------------------------------
@@ -200,28 +212,28 @@ def list_certificates(
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
-def list_certificate_acme_server_choices() -> list[dict[str, Any]]:
+def list_certificate_acme_server_choices() -> dict[str, str]:
     """List ACME server choices."""
     return runtime.get_client().call("certificate.acme_server_choices")
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
-def list_certificate_country_choices() -> list[dict[str, Any]]:
+def list_certificate_country_choices() -> dict[str, str]:
     """List country choices for certificates."""
     return runtime.get_client().call("certificate.country_choices")
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
-def list_certificate_ec_curve_choices() -> list[dict[str, Any]]:
+def list_certificate_ec_curve_choices() -> dict[str, str]:
     """List elliptic-curve choices."""
     return runtime.get_client().call("certificate.ec_curve_choices")
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
-def list_certificate_extended_key_usage_choices() -> list[dict[str, Any]]:
+def list_certificate_extended_key_usage_choices() -> dict[str, str]:
     """List extended key usage choices."""
     return runtime.get_client().call("certificate.extended_key_usage_choices")
 
@@ -247,7 +259,12 @@ def list_boot_environments() -> list[dict[str, Any]]:
 @runtime.truenas_errors
 def get_boot_environment(name: Name) -> dict[str, Any]:
     """Get one boot environment."""
-    return runtime.get_client().call("boot.environment.get_instance", name)
+    return one(
+        runtime.get_client(),
+        "boot.environment",
+        build_filters(id=name),
+        f"Boot environment {name!r}",
+    )
 
 
 # --- System writes ---------------------------------------------------------

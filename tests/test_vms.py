@@ -19,13 +19,30 @@ def test_list_vms_returns_envelope() -> None:
     assert client.calls[0].args[0] == [["status", "=", "RUNNING"]]
 
 
-def test_get_vm_status() -> None:
-    client = make_client(responses={"vm.status": {"state": "RUNNING"}})
+def test_get_vm_status_resolves_the_numeric_id() -> None:
+    client = make_client(
+        rows={"vm": [{"id": 3, "name": "ubuntu"}]},
+        responses={"vm.status": {"state": "RUNNING"}},
+    )
     runtime.set_client(client)
 
     call_tool("get_vm_status", {"name": "ubuntu"})
 
-    assert client.calls[0].path == "vm.status"
+    assert client.calls[-1].path == "vm.status"
+    assert client.calls[-1].args == (3,)
+
+
+def test_list_vm_devices_filters_by_numeric_id() -> None:
+    client = make_client(
+        rows={"vm": [{"id": 3, "name": "ubuntu"}]},
+        responses={"vm.device.query": []},
+    )
+    runtime.set_client(client)
+
+    call_tool("list_vm_devices", {"name": "ubuntu"})
+
+    assert client.calls[-1].path == "vm.device.query"
+    assert client.calls[-1].args == ([["vm", "=", 3]],)
 
 
 def test_start_vm() -> None:

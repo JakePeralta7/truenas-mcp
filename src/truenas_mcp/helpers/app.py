@@ -58,7 +58,7 @@ def list_available_apps() -> list[dict[str, Any]]:
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
-def list_app_categories() -> list[dict[str, Any]]:
+def list_app_categories() -> list[str]:
     """List application categories."""
     return runtime.get_client().call("app.categories")
 
@@ -72,14 +72,14 @@ def list_app_certificate_choices() -> list[dict[str, Any]]:
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
-def list_app_gpu_choices() -> list[dict[str, Any]]:
+def list_app_gpu_choices() -> dict[str, Any]:
     """List GPU choices for applications."""
     return runtime.get_client().call("app.gpu_choices")
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
-def list_app_ip_choices() -> list[dict[str, Any]]:
+def list_app_ip_choices() -> dict[str, str]:
     """List IP choices for applications."""
     return runtime.get_client().call("app.ip_choices")
 
@@ -88,19 +88,33 @@ def list_app_ip_choices() -> list[dict[str, Any]]:
 @runtime.truenas_errors
 def get_app_latest(name: AppName) -> dict[str, Any]:
     """Get the latest catalog version for an application."""
-    return runtime.get_client().call("app.latest", name)
+    client = runtime.get_client()
+    rows = client.call("app.latest", build_filters(name=name), {})
+    if isinstance(rows, dict):
+        return rows
+    if not rows:
+        raise runtime.TruenasMcpError("NOT_FOUND", f"App {name!r} not found")
+    return rows[0]
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
-def list_outdated_app_images() -> list[dict[str, Any]]:
+def list_outdated_app_images(app_name: AppName | None = None) -> list[str]:
     """List Docker images used by apps that are outdated."""
-    return runtime.get_client().call("app.outdated_docker_images")
+    client = runtime.get_client()
+    if app_name:
+        names = [app_name]
+    else:
+        names = [row["name"] for row in client.query("app")]
+    images: set[str] = set()
+    for name in names:
+        images.update(client.call("app.outdated_docker_images", name) or [])
+    return sorted(images)
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
-def list_app_used_ports() -> list[dict[str, Any]]:
+def list_app_used_ports() -> list[int]:
     """List ports currently used by applications."""
     return runtime.get_client().call("app.used_ports")
 

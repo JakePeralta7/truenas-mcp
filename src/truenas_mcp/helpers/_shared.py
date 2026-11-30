@@ -39,6 +39,24 @@ def one(
     return rows[0]
 
 
+def resolve_id(
+    client: TruenasClientHandle,
+    path: str,
+    filters: list[Any],
+    label: str,
+) -> int:
+    """Look an object up and return its numeric middleware ``id``.
+
+    TrueNAS 27 methods such as ``pool.get_instance`` and ``vm.status`` take the
+    numeric id, while the MCP tools are name based.
+    """
+    row = one(client, path, filters, label)
+    value = row.get("id")
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise runtime.TruenasMcpError("NOT_FOUND", f"{label} has no numeric id")
+    return value
+
+
 def job_call(
     client: TruenasClientHandle,
     path: str,
@@ -57,4 +75,4 @@ def text(value: object) -> str:
     return "" if value is None else str(value)
 
 
-__all__ = ["job_call", "one", "paged", "text"]
+__all__ = ["job_call", "one", "paged", "resolve_id", "text"]
