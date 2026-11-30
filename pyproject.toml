@@ -1,6 +1,6 @@
 [project]
 name = "truenas-mcp"
-version = "0.1.1"
+version = "0.1.2"
 description = "MCP server (stdio) for the TrueNAS WebSocket JSON-RPC API: pools, VMs, apps, users, filesystems, disks, system, sharing, and more."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -14,7 +14,7 @@ dependencies = [
 [project.scripts]
 truenas-mcp = "truenas_mcp.server:main"
 
-[project.optional-dependencies]
+[dependency-groups]
 dev = [
     "pytest>=8",
     "pytest-asyncio>=0.23",

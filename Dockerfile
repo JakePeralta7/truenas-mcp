@@ -1,37 +1,35 @@
-# Build stage
-FROM python:3.12-slim AS builder
+# syntax=docker/dockerfile:1
 
+FROM python:3.15-slim AS builder
 WORKDIR /app
 
-# Install build dependencies
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    gcc \
-    && rm -rf /var/lib/apt/lists/*
+# Build dependencies for packaged wheels with native/Rust extensions.
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential && rm -rf /var/lib/apt/lists/*
 
-# Copy source first, preserving the src/ layout hatchling expects
-COPY pyproject.toml README.md ./
-COPY src/ ./src/
+# uv is pinned by SHA256 for reproducible builds.
+COPY --from=ghcr.io/astral-sh/uv@sha256:df4cae8f3a96d175e2e5f992e597550000edbe78fdc2594d5cd8de1a217f504c /uv /uvx /bin/
 
-# Install Python dependencies (includes truenas_mcp package)
-RUN pip install --no-cache-dir --prefix=/install .
+# Dependencies layer (cached independently of app source).
+COPY pyproject.toml uv.lock README.md ./
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv export --frozen --no-dev --no-emit-project -o requirements.txt && \
+    uv pip install --target=/install -r requirements.txt
 
-# Final stage
-FROM python:3.12-slim
+# App layer.
+COPY src ./src
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv pip install --no-deps --target=/install .
 
-WORKDIR /app
 
-# Copy installed packages (includes truenas_mcp)
-COPY --from=builder /install /usr/local
-
-# Fail the build if the wheel was built without the package contents
+FROM python:3.15-slim
+LABEL org.opencontainers.image.title="truenas-mcp" \
+      org.opencontainers.image.description="MCP server (stdio) for the TrueNAS WebSocket JSON-RPC API." \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.source="https://github.com/JakePeralta7/truenas-mcp"
+RUN groupadd --system app && useradd --system --gid app --home-dir /nonexistent app
+COPY --from=builder /install/ /opt/deps/
+ENV PYTHONPATH=/opt/deps
 RUN python -c "import truenas_mcp.server"
-
-# Create non-root user
-RUN groupadd -r truenas && useradd -r -g truenas truenas
-
-# Set ownership
-RUN chown -R truenas:truenas /app
-
-USER truenas
-
-ENTRYPOINT ["truenas-mcp"]
+ENV PYTHONUNBUFFERED=1
+USER app
+ENTRYPOINT ["python", "-m", "truenas_mcp"]
