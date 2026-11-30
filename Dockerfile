@@ -8,8 +8,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy source first so pip install includes the package
-COPY pyproject.toml README.md src/ ./
+# Copy source first, preserving the src/ layout hatchling expects
+COPY pyproject.toml README.md ./
+COPY src/ ./src/
 
 # Install Python dependencies (includes truenas_mcp package)
 RUN pip install --no-cache-dir --prefix=/install .
@@ -21,6 +22,9 @@ WORKDIR /app
 
 # Copy installed packages (includes truenas_mcp)
 COPY --from=builder /install /usr/local
+
+# Fail the build if the wheel was built without the package contents
+RUN python -c "import truenas_mcp.server"
 
 # Create non-root user
 RUN groupadd -r truenas && useradd -r -g truenas truenas
