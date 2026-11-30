@@ -1199,6 +1199,7 @@ version = "0.1.2"
 source = { editable = "." }
 dependencies = [
     { name = "mcp" },
+    { name = "pydantic" },
     { name = "pytruenas" },
     { name = "websockets" },
 ]
@@ -1216,6 +1217,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "mcp", specifier = ">=2,<3" },
+    { name = "pydantic", specifier = ">=2,<3" },
     { name = "pytruenas", specifier = ">=0.7" },
     { name = "websockets", specifier = ">=12" },
 ]

@@ -1,78 +1,90 @@
-"""truenas-mcp: an MCP server (stdio) for the TrueNAS WebSocket JSON-RPC API.
+"""truenas-mcp entrypoint: settings, wiring, logging and stdio startup.
 
-Configuration comes exclusively from environment variables; a single TrueNASClient
-is created at startup. Domain helpers and tool registrations live in
-``truenas_mcp.helpers.*`` and are imported here for side effects (registering
-tools on the shared ``mcp`` server).
+Configuration comes exclusively from environment variables; a single
+``TruenasClientHandle`` serves the process. Read tools register at import;
+write tools register only after settings are loaded and only when the process
+is not read-only.
 """
 
 from __future__ import annotations
 
 import logging
 import os
-import threading
-import uuid
-from collections.abc import Callable, Mapping
-from contextvars import ContextVar
-from dataclasses import dataclass
-from functools import wraps
-from typing import Any
+import sys
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 
-from mcp.server import MCPServer
-from mcp.types import ToolAnnotations
-
-from truenas_mcp.client import TruenasClientWrapper, create_client
+from truenas_mcp import runtime
+from truenas_mcp._version import __version__
+from truenas_mcp.client import create_client
 
 _TRUE = {"1", "true", "yes", "on"}
 _FALSE = {"0", "false", "no", "off"}
 
-READ_ONLY = ToolAnnotations(read_only_hint=True)
-
 _DEFAULT_TIMEOUT = 30.0
+_DEFAULT_MAX_ROWS = 1000
+_DEFAULT_JOB_TIMEOUT = 300.0
 
-_NAME = "truenas-mcp"
-_VERSION = "0.1.0"
-
-# Correlation ID for request tracing
-correlation_id: ContextVar[str | None] = ContextVar("correlation_id", default=None)
-
-# Module logger
 logger = logging.getLogger(__name__)
-
-# Global read-only mode flag (set in main() after loading settings)
-READ_ONLY_MODE = False
 
 
 @dataclass(frozen=True)
 class Settings:
+    """Validated process configuration."""
+
     url: str | None
-    api_key: str | None
+    api_key: str | None = field(repr=False)
     username: str | None
     verify_ssl: bool
     timeout: float
+    max_rows: int
+    job_timeout: float
     local: bool
     read_only: bool = False
 
 
 def env_bool(name: str, env: Mapping[str, str], default: bool) -> bool:
+    """Parse a boolean environment variable, failing closed on bad input."""
     raw = env.get(name)
-    if raw is None or raw.strip() == "":
+    if raw is None or not raw.strip():
         return default
     value = raw.strip().lower()
     if value in _TRUE:
         return True
     if value in _FALSE:
         return False
-    raise RuntimeError(f"Invalid boolean for {name}: {raw!r} (use true/false/1/0)")
+    raise RuntimeError(f"Invalid boolean for {name}: {raw!r} (use true/false/1/0/yes/no/on/off)")
+
+
+def _env_int(name: str, raw: str, *, minimum: int) -> int:
+    try:
+        value = int(raw)
+    except ValueError:
+        raise RuntimeError(f"Invalid {name}: {raw!r}") from None
+    if value < minimum:
+        raise RuntimeError(f"{name} must be >= {minimum}: {value!r}")
+    return value
+
+
+def _env_float(name: str, raw: str, *, default: float) -> float:
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        raise RuntimeError(f"Invalid {name}: {raw!r}") from None
+    if value <= 0:
+        raise RuntimeError(f"{name} must be positive: {value!r}")
+    return value
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
+    """Load and validate settings from a mapping (defaults to ``os.environ``)."""
     env = os.environ if env is None else env
 
     local = env_bool("TRUENAS_LOCAL", env, False)
 
     if local:
-        # Local connection doesn't need URL or API key
         url = None
         api_key = None
         username = None
@@ -80,164 +92,86 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         url = env.get("TRUENAS_URL", "").strip()
         api_key = env.get("TRUENAS_API_KEY", "").strip()
         username = env.get("TRUENAS_USERNAME", "").strip() or None
-
         if not url:
             raise RuntimeError("TRUENAS_URL is required (or set TRUENAS_LOCAL=true)")
         if not api_key:
             raise RuntimeError("TRUENAS_API_KEY is required (or set TRUENAS_LOCAL=true)")
 
-    timeout_raw = env.get("TRUENAS_TIMEOUT", "").strip()
-    try:
-        timeout = float(timeout_raw) if timeout_raw else _DEFAULT_TIMEOUT
-    except ValueError:
-        raise RuntimeError(f"Invalid TRUENAS_TIMEOUT: {timeout_raw!r}") from None
-    if timeout <= 0:
-        raise RuntimeError(f"TRUENAS_TIMEOUT must be positive: {timeout!r}")
+    timeout = _env_float(
+        "TRUENAS_TIMEOUT", env.get("TRUENAS_TIMEOUT", "").strip(), default=_DEFAULT_TIMEOUT
+    )
+    job_timeout = _env_float(
+        "TRUENAS_JOB_TIMEOUT",
+        env.get("TRUENAS_JOB_TIMEOUT", "").strip(),
+        default=_DEFAULT_JOB_TIMEOUT,
+    )
 
-    verify_ssl = env_bool("TRUENAS_VERIFY_SSL", env, True)
-    read_only = env_bool("TRUENAS_READ_ONLY", env, False)
+    max_rows_raw = env.get("TRUENAS_MAX_ROWS", "").strip()
+    max_rows = (
+        _env_int("TRUENAS_MAX_ROWS", max_rows_raw, minimum=1) if max_rows_raw else _DEFAULT_MAX_ROWS
+    )
 
     return Settings(
         url=url.rstrip("/") if url else None,
         api_key=api_key,
         username=username,
-        verify_ssl=verify_ssl,
+        verify_ssl=env_bool("TRUENAS_VERIFY_SSL", env, True),
         timeout=timeout,
+        max_rows=max_rows,
+        job_timeout=job_timeout,
         local=local,
-        read_only=read_only,
+        read_only=env_bool("TRUENAS_READ_ONLY", env, False),
     )
 
 
-_client: TruenasClientWrapper | None = None
-_client_lock = threading.Lock()
+def register_helpers(read_only: bool) -> None:
+    """Register write tools unless the process is read-only.
+
+    Read tools register when ``truenas_mcp.helpers`` is imported. This function
+    is deliberately separate from module import so ``TRUENAS_READ_ONLY`` takes
+    effect before any write tool reaches the MCP registry.
+    """
+
+    if not read_only:
+        helpers.register_writes()
 
 
-def set_client(client: TruenasClientWrapper | None) -> None:
-    global _client
-    _client = client
-
-
-def get_client() -> TruenasClientWrapper:
-    global _client
-    if _client is None:
-        with _client_lock:
-            if _client is None:
-                _client = create_client(load_settings())
-    return _client
-
-
-def new_correlation_id() -> str:
-    """Generate a new correlation ID for request tracing."""
-    return uuid.uuid4().hex[:12]
-
-
-def set_correlation_id(cid: str | None = None) -> str:
-    """Set and return a correlation ID (generates new if not provided)."""
-    cid = cid or new_correlation_id()
-    correlation_id.set(cid)
-    return cid
-
-
-def get_correlation_id() -> str | None:
-    """Get the current correlation ID."""
-    return correlation_id.get()
-
-
-def truenas_errors(fn: Callable[..., Any]) -> Callable[..., Any]:
-    """Convert TrueNAS/network/validation errors into RuntimeError (MCP isError)."""
-
-    @wraps(fn)
-    async def wrapper(*args: Any, **kwargs: Any) -> Any:
-        cid = set_correlation_id()
-        logger.debug(
-            "tool_call_start",
-            extra={"correlation_id": cid, "tool": fn.__name__, "args": _safe_args(args, kwargs)},
-        )
-        try:
-            result = await fn(*args, **kwargs)
-            logger.debug(
-                "tool_call_end", extra={"correlation_id": cid, "tool": fn.__name__, "success": True}
-            )
-            return result
-        except Exception as exc:
-            # Import here to avoid circular import
-            from truenas_mcp.client import TruenasError
-
-            if isinstance(exc, TruenasError):
-                logger.error(
-                    "tool_call_error",
-                    extra={"correlation_id": cid, "tool": fn.__name__, "error": str(exc)},
-                )
-                raise RuntimeError(str(exc)) from exc
-            logger.error(
-                "tool_call_error",
-                extra={"correlation_id": cid, "tool": fn.__name__, "error": str(exc)},
-            )
-            raise RuntimeError(str(exc).strip() or exc.__class__.__name__) from exc
-
-    return wrapper
-
-
-def _safe_args(args: tuple, kwargs: dict) -> dict:
-    """Return a safe representation of args for logging (redact sensitive data)."""
-    safe = {}
-    for i, arg in enumerate(args):
-        if isinstance(arg, str) and (
-            "token" in arg.lower()
-            or "secret" in arg.lower()
-            or "password" in arg.lower()
-            or "key" in arg.lower()
-        ):
-            safe[f"arg_{i}"] = "[REDACTED]"
-        else:
-            safe[f"arg_{i}"] = str(arg)[:200]
-    for k, v in kwargs.items():
-        if (
-            "token" in k.lower()
-            or "secret" in k.lower()
-            or "password" in k.lower()
-            or "key" in k.lower()
-        ):
-            safe[k] = "[REDACTED]"
-        else:
-            safe[k] = str(v)[:200]
-    return safe
-
-
-mcp = MCPServer(_NAME)
-
-
-# Import domain modules for their `@mcp.tool` registration side effects.
-# (Order matters only for readability; each module imports `mcp` and `get_client`
-#  from this server module.)
-from truenas_mcp.helpers import app, filesystem, pool, sharing, system, user, vm  # noqa: E402,F401
-
-
-def main() -> None:
-    global _client, READ_ONLY_MODE
-    settings = load_settings()
-    READ_ONLY_MODE = settings.read_only
-
-    # Configure logging to stderr (never stdout for stdio transport)
+def _configure_logging() -> None:
+    handler = logging.StreamHandler(sys.stderr)
+    handler.addFilter(runtime._CorrelationFilter())
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s [%(correlation_id)s] %(message)s",
-        handlers=[logging.StreamHandler()],
+        handlers=[handler],
     )
+
+
+def main() -> None:
+    """Wire the client and run the stdio MCP server."""
+    settings = load_settings()
+    runtime.set_read_only(settings.read_only)
+    _configure_logging()
+
+    runtime.set_client(create_client(settings))
+    register_helpers(settings.read_only)
 
     logger.info(
         "server_start",
         extra={
             "correlation_id": "init",
-            "read_only": READ_ONLY_MODE,
-            "version": _VERSION,
+            "version": __version__,
+            "read_only": settings.read_only,
             "local": settings.local,
+            "max_rows": settings.max_rows,
         },
     )
+    runtime.mcp.run(transport="stdio")
 
-    _client = create_client(settings)
-    mcp.run(transport="stdio")
 
+# Importing the helper package registers every read tool (and defines the
+# write-tool registration functions). It imports ``runtime``, not this module,
+# so there is no import cycle.
+from truenas_mcp import helpers  # noqa: E402,F401
 
 if __name__ == "__main__":
     main()

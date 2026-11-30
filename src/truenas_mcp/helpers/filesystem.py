@@ -4,260 +4,249 @@ from __future__ import annotations
 
 from typing import Any
 
-from truenas_mcp.server import READ_ONLY, READ_ONLY_MODE, get_client, logger, mcp, truenas_errors
+from truenas_mcp import runtime
+from truenas_mcp.helpers._shared import job_call
+from truenas_mcp.results import WriteResult, write_result
+from truenas_mcp.schema import Confirm, Name, Options, Path, Wait
 
-# --- Filesystem Tools ---
-
-
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def list_directory(path: str, options: dict | None = None) -> list[dict[str, Any]]:
-    """List directory contents.
-
-    Args:
-        path: Directory path (e.g., /mnt/pool/dataset)
-        options: Additional options (e.g., {"follow_symlinks": true})
-    """
-    return get_client().api.filesystem.listdir(path, options or {})
+_DEFAULT_MAX_READ_BYTES = 1_000_000
 
 
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def read_file(path: str, options: dict | None = None) -> str:
-    """Read file contents.
-
-    Args:
-        path: File path
-        options: Additional options
-    """
-    return get_client().api.filesystem.get(path, options or {})
+# --- Reads -----------------------------------------------------------------
 
 
-def _register_write_file():
-    if READ_ONLY_MODE:
-        logger.info("skipping_write_tool", extra={"tool": "write_file", "reason": "read_only_mode"})
-        return
-
-    @mcp.tool()
-    async def write_file(
-        path: str, data: str, mode: str = "w", options: dict | None = None
-    ) -> dict[str, Any]:
-        """Write file contents.
-
-        Args:
-            path: File path
-            data: File content
-            mode: Write mode (w, a, x)
-            options: Additional options
-        """
-        body: dict[str, Any] = {"data": data, "mode": mode}
-        if options:
-            body["options"] = options
-        return await get_client().api.filesystem.put(path, body)
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def list_directory(path: Path, options: Options | None = None) -> list[dict[str, Any]]:
+    """List directory entries; pass options.select for non-ZFS paths."""
+    return runtime.get_client().call("filesystem.listdir", path, options or {})
 
 
-def _register_mkdir():
-    if READ_ONLY_MODE:
-        logger.info("skipping_write_tool", extra={"tool": "mkdir", "reason": "read_only_mode"})
-        return
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def read_file(
+    path: Path,
+    max_bytes: int = _DEFAULT_MAX_READ_BYTES,
+    options: Options | None = None,
+) -> str:
+    """Read a UTF-8 text file through the download side channel."""
+    data = runtime.get_client().download("filesystem.get", path, options or {})
+    if len(data) > max_bytes:
+        raise runtime.TruenasMcpError(
+            "FILE_TOO_LARGE",
+            f"read_file: {path!r} is {len(data)} bytes, above max_bytes={max_bytes}",
+        )
+    return data.decode("utf-8", errors="replace")
 
-    @mcp.tool()
-    async def mkdir(path: str, mode: int = 0o755, parents: bool = True) -> dict[str, Any]:
-        """Create a directory.
 
-        Args:
-            path: Directory path
-            mode: Permissions mode (octal)
-            parents: Create parent directories
-        """
-        return await get_client().api.filesystem.mkdir(path, mode=mode, parents=parents)
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def stat(path: Path, options: Options | None = None) -> dict[str, Any]:
+    """Get file or directory status."""
+    return runtime.get_client().call("filesystem.stat", path, options or {})
 
 
-def _register_chown():
-    if READ_ONLY_MODE:
-        logger.info("skipping_write_tool", extra={"tool": "chown", "reason": "read_only_mode"})
-        return
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def get_acl(path: Path, options: Options | None = None) -> dict[str, Any]:
+    """Get the filesystem ACL for a path."""
+    return runtime.get_client().call("filesystem.getacl", path, options or {})
 
-    @mcp.tool()
-    async def chown(path: str, uid: int | None = None, gid: int | None = None) -> dict[str, Any]:
-        """Change file/directory ownership.
 
-        Args:
-            path: File/directory path
-            uid: New UID (optional)
-            gid: New GID (optional)
-        """
-        body = {}
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def list_acl_templates() -> list[dict[str, Any]]:
+    """List filesystem ACL templates."""
+    return runtime.get_client().call("filesystem.acltemplate.query")
+
+
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def get_acl_template(name: Name) -> dict[str, Any]:
+    """Get one ACL template by name."""
+    return runtime.get_client().call("filesystem.acltemplate.get_instance", name)
+
+
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def get_acl_template_by_path(path: Path) -> dict[str, Any]:
+    """Get the ACL template that applies to a path."""
+    return runtime.get_client().call("filesystem.acltemplate.by_path", path)
+
+
+# --- Writes ----------------------------------------------------------------
+
+
+def _register_write_file() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_DESTRUCTIVE)
+    @runtime.truenas_errors
+    def write_file(
+        path: Path,
+        data: str,
+        mode: str = "w",
+        options: Options | None = None,
+        wait: Wait = True,
+        confirm: Confirm = False,
+    ) -> WriteResult:
+        """Write text to a file through the upload side channel."""
+        runtime.require_confirm(confirm, "write_file")
+        runtime.ensure_writes_allowed()
+        put_options: dict[str, Any] = {"mode": mode, **(options or {})}
+        value = runtime.get_client().upload(
+            data.encode("utf-8"), "filesystem.put", path, put_options, wait=wait
+        )
+        query_id = runtime.current_query_id() or runtime.new_correlation_id()
+        return write_result(value, waited=wait, query_id=query_id)
+
+
+def _register_mkdir() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_SAFE)
+    @runtime.truenas_errors
+    def mkdir(
+        path: Path,
+        mode: int = 0o755,
+        parents: bool = True,
+        wait: Wait = True,
+    ) -> WriteResult:
+        """Create a directory."""
+        return job_call(
+            runtime.get_client(),
+            "filesystem.mkdir",
+            path,
+            {"mode": mode, "parents": parents},
+            wait=wait,
+        )
+
+
+def _register_chown() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_DESTRUCTIVE)
+    @runtime.truenas_errors
+    def chown(
+        path: Path,
+        uid: int | None = None,
+        gid: int | None = None,
+        wait: Wait = True,
+        confirm: Confirm = False,
+    ) -> WriteResult:
+        """Change file or directory ownership."""
+        runtime.require_confirm(confirm, "chown")
+        body: dict[str, Any] = {}
         if uid is not None:
             body["uid"] = uid
         if gid is not None:
             body["gid"] = gid
-        return await get_client().api.filesystem.chown(path, body)
+        return job_call(runtime.get_client(), "filesystem.chown", path, body, wait=wait)
 
 
-def _register_set_permissions():
-    if READ_ONLY_MODE:
-        logger.info(
-            "skipping_write_tool", extra={"tool": "set_permissions", "reason": "read_only_mode"}
+def _register_set_permissions() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_DESTRUCTIVE)
+    @runtime.truenas_errors
+    def set_permissions(
+        path: Path,
+        mode: int,
+        recursive: bool = False,
+        wait: Wait = True,
+        confirm: Confirm = False,
+    ) -> WriteResult:
+        """Set POSIX permissions on a path."""
+        runtime.require_confirm(confirm, "set_permissions")
+        return job_call(
+            runtime.get_client(),
+            "filesystem.setperm",
+            path,
+            {"mode": mode, "recursive": recursive},
+            wait=wait,
         )
-        return
-
-    @mcp.tool()
-    async def set_permissions(path: str, mode: int, recursive: bool = False) -> dict[str, Any]:
-        """Set file/directory permissions.
-
-        Args:
-            path: File/directory path
-            mode: Permissions mode (octal, e.g., 0o755)
-            recursive: Apply recursively
-        """
-        return await get_client().api.filesystem.setperm(
-            path, {"mode": mode, "recursive": recursive}
-        )
 
 
-def _register_get_acl():
-    if READ_ONLY_MODE:
-        logger.info("skipping_write_tool", extra={"tool": "get_acl", "reason": "read_only_mode"})
-        return
-
-    @mcp.tool()
-    async def get_acl(path: str, options: dict | None = None) -> dict[str, Any]:
-        """Get ACL for a file/directory.
-
-        Args:
-            path: File/directory path
-            options: Additional options
-        """
-        return await get_client().api.filesystem.getacl(path, options or {})
-
-
-def _register_set_acl():
-    if READ_ONLY_MODE:
-        logger.info("skipping_write_tool", extra={"tool": "set_acl", "reason": "read_only_mode"})
-        return
-
-    @mcp.tool()
-    async def set_acl(path: str, acl: list[dict], options: dict | None = None) -> dict[str, Any]:
-        """Set ACL for a file/directory.
-
-        Args:
-            path: File/directory path
-            acl: ACL entries list
-            options: Additional options
-        """
-        body: dict[str, Any] = {"acl": acl}
-        if options:
-            body["options"] = options
-        return await get_client().api.filesystem.setacl(path, body)
+def _register_set_acl() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_DESTRUCTIVE)
+    @runtime.truenas_errors
+    def set_acl(
+        path: Path,
+        acl: list[dict[str, Any]],
+        options: Options | None = None,
+        wait: Wait = True,
+        confirm: Confirm = False,
+    ) -> WriteResult:
+        """Replace the filesystem ACL for a path."""
+        runtime.require_confirm(confirm, "set_acl")
+        body: dict[str, Any] = {"acl": acl, "options": options or {}}
+        return job_call(runtime.get_client(), "filesystem.setacl", path, body, wait=wait)
 
 
-def _register_stat():
-    if READ_ONLY_MODE:
-        logger.info("skipping_write_tool", extra={"tool": "stat", "reason": "read_only_mode"})
-        return
-
-    @mcp.tool()
-    @truenas_errors
-    async def stat(path: str, options: dict | None = None) -> dict[str, Any]:
-        """Get file/directory status.
-
-        Args:
-            path: File/directory path
-            options: Additional options
-        """
-        return get_client().api.filesystem.stat(path, options or {})
-
-
-# --- ACL Template Tools ---
-
-
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def list_acl_templates() -> list[dict[str, Any]]:
-    """List ACL templates."""
-    return get_client().api.filesystem.acltemplate.query()
-
-
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def get_acl_template(name: str) -> dict[str, Any]:
-    """Get an ACL template by name."""
-    return get_client().api.filesystem.acltemplate.get_instance(name)
-
-
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def get_acl_template_by_path(path: str) -> dict[str, Any]:
-    """Get ACL template by path."""
-    return get_client().api.filesystem.acltemplate.by_path(path)
-
-
-def _register_create_acl_template():
-    if READ_ONLY_MODE:
-        logger.info(
-            "skipping_write_tool", extra={"tool": "create_acl_template", "reason": "read_only_mode"}
-        )
-        return
-
-    @mcp.tool()
-    async def create_acl_template(
-        name: str,
-        acl: list[dict],
+def _register_create_acl_template() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_SAFE)
+    @runtime.truenas_errors
+    def create_acl_template(
+        name: Name,
+        acl: list[dict[str, Any]],
         description: str | None = None,
-    ) -> dict[str, Any]:
-        """Create an ACL template.
-
-        Args:
-            name: Template name
-            acl: ACL entries
-            description: Description
-        """
-        body = {"name": name, "acl": acl}
+        wait: Wait = True,
+    ) -> WriteResult:
+        """Create an ACL template."""
+        body: dict[str, Any] = {"name": name, "acl": acl}
         if description:
             body["description"] = description
-        return await get_client().api.filesystem.acltemplate.create(body)
+        return job_call(runtime.get_client(), "filesystem.acltemplate.create", body, wait=wait)
 
 
-def _register_update_acl_template():
-    if READ_ONLY_MODE:
-        logger.info(
-            "skipping_write_tool", extra={"tool": "update_acl_template", "reason": "read_only_mode"}
-        )
-        return
-
-    @mcp.tool()
-    async def update_acl_template(
-        name: str, acl: list[dict], description: str | None = None
-    ) -> dict[str, Any]:
+def _register_update_acl_template() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_SAFE)
+    @runtime.truenas_errors
+    def update_acl_template(
+        name: Name,
+        acl: list[dict[str, Any]],
+        description: str | None = None,
+        wait: Wait = True,
+    ) -> WriteResult:
         """Update an ACL template."""
         body: dict[str, Any] = {"acl": acl}
         if description:
             body["description"] = description
-        return await get_client().api.filesystem.acltemplate.update(name, body)
-
-
-def _register_delete_acl_template():
-    if READ_ONLY_MODE:
-        logger.info(
-            "skipping_write_tool", extra={"tool": "delete_acl_template", "reason": "read_only_mode"}
+        return job_call(
+            runtime.get_client(),
+            "filesystem.acltemplate.update",
+            name,
+            body,
+            wait=wait,
         )
-        return
 
-    @mcp.tool()
-    async def delete_acl_template(name: str) -> dict[str, Any]:
+
+def _register_delete_acl_template() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_DESTRUCTIVE)
+    @runtime.truenas_errors
+    def delete_acl_template(name: Name, wait: Wait = True, confirm: Confirm = False) -> WriteResult:
         """Delete an ACL template."""
-        return await get_client().api.filesystem.acltemplate.delete(name)
+        runtime.require_confirm(confirm, "delete_acl_template")
+        return job_call(runtime.get_client(), "filesystem.acltemplate.delete", name, wait=wait)
 
 
-# Register all write tools
-_register_write_file()
-_register_mkdir()
-_register_chown()
-_register_set_permissions()
-_register_get_acl()
-_register_set_acl()
-_register_stat()
-_register_create_acl_template()
-_register_update_acl_template()
-_register_delete_acl_template()
+_WRITE_REGISTRARS = (
+    _register_write_file,
+    _register_mkdir,
+    _register_chown,
+    _register_set_permissions,
+    _register_set_acl,
+    _register_create_acl_template,
+    _register_update_acl_template,
+    _register_delete_acl_template,
+)
+
+
+def register_writes() -> None:
+    """Register this domain's write tools."""
+    for register in _WRITE_REGISTRARS:
+        register()
+
+
+__all__ = [
+    "get_acl",
+    "get_acl_template",
+    "get_acl_template_by_path",
+    "list_acl_templates",
+    "list_directory",
+    "read_file",
+    "register_writes",
+    "stat",
+]

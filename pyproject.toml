@@ -7,6 +7,7 @@ requires-python = ">=3.12"
 license = { text = "MIT" }
 dependencies = [
     "mcp>=2,<3",
+    "pydantic>=2,<3",
     "pytruenas>=0.7",
     "websockets>=12",
 ]
@@ -34,6 +35,18 @@ packages = ["src/truenas_mcp"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "integration: tests that need a live TrueNAS (set TRUENAS_INTEGRATION=1)",
+]
+
+[tool.coverage.run]
+source = ["truenas_mcp"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+fail_under = 75
 
 [tool.pyright]
 reportMissingTypeStubs = false

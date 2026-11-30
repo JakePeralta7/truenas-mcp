@@ -1,0 +1,111 @@
+"""Tests for filesystem tools."""
+
+from __future__ import annotations
+
+import pytest
+from mcp.server.mcpserver.exceptions import ToolError
+
+from tests.fakes import call_tool, make_client
+from truenas_mcp import runtime
+
+
+def test_read_file_uses_download_and_decodes() -> None:
+    client = make_client()
+    client.download_data["filesystem.get"] = b"hello\n"
+    runtime.set_client(client)
+
+    call_tool("read_file", {"path": "/mnt/tank/hello.txt"})
+
+    assert client.calls[0].kind == "download"
+    assert client.calls[0].path == "filesystem.get"
+
+
+def test_read_file_rejects_large_file() -> None:
+    client = make_client()
+    client.download_data["filesystem.get"] = b"x" * 10
+    runtime.set_client(client)
+
+    with pytest.raises(ToolError) as caught:
+        call_tool("read_file", {"path": "/mnt/tank/big.txt", "max_bytes": 5})
+
+    assert "FILE_TOO_LARGE" in str(caught.value)
+
+
+def test_write_file_requires_confirmation() -> None:
+    client = make_client()
+    runtime.set_client(client)
+
+    with pytest.raises(ToolError):
+        call_tool("write_file", {"path": "/mnt/tank/a.txt", "data": "x"})
+
+    assert client.calls == []
+
+
+def test_write_file_uploads_data() -> None:
+    client = make_client()
+    runtime.set_client(client)
+
+    call_tool(
+        "write_file",
+        {"path": "/mnt/tank/a.txt", "data": "hello", "confirm": True},
+    )
+
+    call = client.calls[0]
+    assert call.kind == "upload"
+    assert call.path == "filesystem.put"
+    assert call.args[0] == "/mnt/tank/a.txt"
+    assert call.args[1]["mode"] == "w"
+    assert call.args[2] == b"hello"
+
+
+def test_list_directory_passes_options() -> None:
+    client = make_client(responses={"filesystem.listdir": []})
+    runtime.set_client(client)
+
+    call_tool(
+        "list_directory",
+        {"path": "/mnt/tank", "options": {"select": ["name"]}},
+    )
+
+    assert client.calls[0].path == "filesystem.listdir"
+    assert client.calls[0].args == ("/mnt/tank", {"select": ["name"]})
+
+
+def test_stat_is_available_in_read_only_mode() -> None:
+    client = make_client(responses={"filesystem.stat": {"size": 1}})
+    runtime.set_client(client)
+    runtime.set_read_only(True)
+
+    call_tool("stat", {"path": "/mnt/tank/a.txt"})
+
+    assert client.calls[0].path == "filesystem.stat"
+
+
+def test_get_acl_is_read_only() -> None:
+    client = make_client()
+    runtime.set_client(client)
+    runtime.set_read_only(True)
+
+    call_tool("get_acl", {"path": "/mnt/tank"})
+
+    assert client.calls[0].path == "filesystem.getacl"
+
+
+def test_mkdir_sends_options() -> None:
+    client = make_client()
+    runtime.set_client(client)
+
+    call_tool("mkdir", {"path": "/mnt/tank/new", "mode": 493})
+
+    assert client.calls[0].path == "filesystem.mkdir"
+    assert client.calls[0].args == (
+        "/mnt/tank/new",
+        {"mode": 493, "parents": True},
+    )
+
+
+def test_delete_acl_template_requires_confirmation() -> None:
+    runtime.set_client(make_client())
+    with pytest.raises(ToolError) as caught:
+        call_tool("delete_acl_template", {"name": "default"})
+    assert "CONFIRMATION_REQUIRED" in str(caught.value)

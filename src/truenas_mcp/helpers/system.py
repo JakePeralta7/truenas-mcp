@@ -1,149 +1,304 @@
-"""System, hardware, disk, network, and certificate management tools."""
+"""System, hardware, disk, network and certificate management tools."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from truenas_mcp.client import build_filters, build_options
-from truenas_mcp.server import READ_ONLY, READ_ONLY_MODE, get_client, logger, mcp, truenas_errors
+from truenas_mcp import runtime
+from truenas_mcp.client import TruenasClientHandle, build_filters
+from truenas_mcp.helpers._shared import job_call, paged
+from truenas_mcp.results import ListResult, WriteResult
+from truenas_mcp.schema import (
+    Confirm,
+    Id,
+    Limit,
+    Name,
+    Offset,
+    Properties,
+    Wait,
+)
 
-# --- System Info Tools ---
+# --- System information ----------------------------------------------------
 
 
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def system_info() -> dict[str, Any]:
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def get_system_info() -> dict[str, Any]:
     """Get general system information."""
-    return get_client().api.system.info()
+    return runtime.get_client().call("system.info")
 
 
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def system_general_config() -> dict[str, Any]:
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def get_system_general_config() -> dict[str, Any]:
     """Get general system configuration."""
-    return get_client().api.system.general.config()
+    return runtime.get_client().call("system.general.config")
 
 
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def system_security_info() -> dict[str, Any]:
-    """Get security information."""
-    return get_client().api.system.security.info()
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def get_system_security_info() -> dict[str, Any]:
+    """Get security information (including FIPS state)."""
+    return runtime.get_client().call("system.security.info")
 
 
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def system_security_config() -> dict[str, Any]:
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def get_system_security_config() -> dict[str, Any]:
     """Get security configuration."""
-    return get_client().api.system.security.config()
+    return runtime.get_client().call("system.security.config")
 
 
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def system_ntp_servers() -> list[dict[str, Any]]:
-    """List NTP servers."""
-    return get_client().api.system.ntpserver.query()
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def get_fips_available() -> bool:
+    """Report whether FIPS mode is available."""
+    info = runtime.get_client().call("system.security.info") or {}
+    return bool(info.get("fips_available"))
 
 
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def system_country_choices() -> list[dict[str, Any]]:
-    """Get available country choices."""
-    return get_client().api.system.general.country_choices()
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def get_fips_enabled() -> bool:
+    """Report whether FIPS mode is enabled."""
+    info = runtime.get_client().call("system.security.info") or {}
+    return bool(info.get("fips_enabled"))
 
 
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def system_fips_available() -> bool:
-    """Check if FIPS is available."""
-    return get_client().api.system.security.info.fips_available()
+# --- NTP -------------------------------------------------------------------
 
 
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def system_fips_enabled() -> bool:
-    """Check if FIPS is enabled."""
-    return get_client().api.system.security.info.fips_enabled()
+def do_list_ntp_servers(
+    client: TruenasClientHandle, *, limit: int = 50, offset: int = 0
+) -> ListResult:
+    return paged(client, "system.ntpserver", limit=limit, offset=offset)
 
 
-def _register_reboot():
-    if READ_ONLY_MODE:
-        logger.info("skipping_write_tool", extra={"tool": "reboot", "reason": "read_only_mode"})
-        return
-
-    @mcp.tool()
-    async def reboot(delay: int = 0) -> dict[str, Any]:
-        """Reboot the system.
-
-        Args:
-            delay: Delay in seconds
-        """
-        return await get_client().api.system.reboot(delay)
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def list_ntp_servers(limit: Limit = 50, offset: Offset = 0) -> ListResult:
+    """List NTP servers (paginated)."""
+    return do_list_ntp_servers(runtime.get_client(), limit=limit, offset=offset)
 
 
-def _register_shutdown():
-    if READ_ONLY_MODE:
-        logger.info("skipping_write_tool", extra={"tool": "shutdown", "reason": "read_only_mode"})
-        return
-
-    @mcp.tool()
-    async def shutdown(delay: int = 0) -> dict[str, Any]:
-        """Shutdown the system.
-
-        Args:
-            delay: Delay in seconds
-        """
-        return await get_client().api.system.shutdown(delay)
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def list_system_country_choices() -> list[dict[str, Any]]:
+    """List country choices accepted by system and certificate tools."""
+    return runtime.get_client().call("system.general.country_choices")
 
 
-def _register_update_general():
-    if READ_ONLY_MODE:
-        logger.info(
-            "skipping_write_tool",
-            extra={"tool": "update_system_general", "reason": "read_only_mode"},
-        )
-        return
-
-    @mcp.tool()
-    async def update_system_general(**kwargs) -> dict[str, Any]:
-        """Update general system configuration.
-
-        Args:
-            **kwargs: Properties to update (hostname, language, timezone, etc.)
-        """
-        return await get_client().api.system.general.update(kwargs)
+# --- Disks -----------------------------------------------------------------
 
 
-def _register_update_security():
-    if READ_ONLY_MODE:
-        logger.info(
-            "skipping_write_tool",
-            extra={"tool": "update_system_security", "reason": "read_only_mode"},
-        )
-        return
+def do_list_disks(
+    client: TruenasClientHandle,
+    *,
+    name: str | None = None,
+    serial: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> ListResult:
+    return paged(
+        client,
+        "disk",
+        filters=build_filters(name=name, serial=serial),
+        limit=limit,
+        offset=offset,
+    )
 
-    @mcp.tool()
-    async def update_system_security(**kwargs) -> dict[str, Any]:
-        """Update system security configuration."""
-        return await get_client().api.system.security.update(kwargs)
+
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def list_disks(
+    name: Name | None = None,
+    serial: str | None = None,
+    limit: Limit = 50,
+    offset: Offset = 0,
+) -> ListResult:
+    """List physical disks (paginated)."""
+    return do_list_disks(runtime.get_client(), name=name, serial=serial, limit=limit, offset=offset)
 
 
-def _register_create_ntp_server():
-    if READ_ONLY_MODE:
-        logger.info(
-            "skipping_write_tool", extra={"tool": "create_ntp_server", "reason": "read_only_mode"}
-        )
-        return
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def get_disk_temperature_alerts() -> dict[str, Any]:
+    """Get current disk temperature alerts."""
+    return runtime.get_client().call("disk.temperature_alerts")
 
-    @mcp.tool()
-    async def create_ntp_server(
+
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def get_disk_info(name: Name) -> dict[str, Any]:
+    """Get detailed hardware information for one disk."""
+    return runtime.get_client().call("device.get_info", name)
+
+
+# --- Network ---------------------------------------------------------------
+
+
+def do_list_interfaces(
+    client: TruenasClientHandle,
+    *,
+    name: str | None = None,
+    type: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> ListResult:
+    return paged(
+        client,
+        "interface",
+        filters=build_filters(name=name, type=type),
+        limit=limit,
+        offset=offset,
+    )
+
+
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def list_interfaces(
+    name: Name | None = None,
+    type: str | None = None,
+    limit: Limit = 50,
+    offset: Offset = 0,
+) -> ListResult:
+    """List network interfaces (paginated)."""
+    return do_list_interfaces(
+        runtime.get_client(), name=name, type=type, limit=limit, offset=offset
+    )
+
+
+# --- Certificates ----------------------------------------------------------
+
+
+def do_list_certificates(
+    client: TruenasClientHandle,
+    *,
+    name: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> ListResult:
+    return paged(
+        client,
+        "certificate",
+        filters=build_filters(name=name),
+        limit=limit,
+        offset=offset,
+    )
+
+
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def list_certificates(
+    name: Name | None = None,
+    limit: Limit = 50,
+    offset: Offset = 0,
+) -> ListResult:
+    """List SSL certificates (paginated)."""
+    return do_list_certificates(runtime.get_client(), name=name, limit=limit, offset=offset)
+
+
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def list_certificate_acme_server_choices() -> list[dict[str, Any]]:
+    """List ACME server choices."""
+    return runtime.get_client().call("certificate.acme_server_choices")
+
+
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def list_certificate_country_choices() -> list[dict[str, Any]]:
+    """List country choices for certificates."""
+    return runtime.get_client().call("certificate.country_choices")
+
+
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def list_certificate_ec_curve_choices() -> list[dict[str, Any]]:
+    """List elliptic-curve choices."""
+    return runtime.get_client().call("certificate.ec_curve_choices")
+
+
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def list_certificate_extended_key_usage_choices() -> list[dict[str, Any]]:
+    """List extended key usage choices."""
+    return runtime.get_client().call("certificate.extended_key_usage_choices")
+
+
+# --- IPMI and boot environments -------------------------------------------
+
+
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def get_ipmi_status() -> bool:
+    """Report whether IPMI is loaded."""
+    return bool(runtime.get_client().call("ipmi.is_loaded"))
+
+
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def list_boot_environments() -> list[dict[str, Any]]:
+    """List boot environments."""
+    return runtime.get_client().call("boot.environment.query")
+
+
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def get_boot_environment(name: Name) -> dict[str, Any]:
+    """Get one boot environment."""
+    return runtime.get_client().call("boot.environment.get_instance", name)
+
+
+# --- System writes ---------------------------------------------------------
+
+
+def _register_reboot() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_DESTRUCTIVE)
+    @runtime.truenas_errors
+    def reboot(delay: int = 0, confirm: Confirm = False) -> WriteResult:
+        """Reboot the appliance after an optional delay in seconds."""
+        runtime.require_confirm(confirm, "reboot")
+        return job_call(runtime.get_client(), "system.reboot", delay, wait=True)
+
+
+def _register_shutdown() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_DESTRUCTIVE)
+    @runtime.truenas_errors
+    def shutdown(delay: int = 0, confirm: Confirm = False) -> WriteResult:
+        """Shut the appliance down after an optional delay in seconds."""
+        runtime.require_confirm(confirm, "shutdown")
+        return job_call(runtime.get_client(), "system.shutdown", delay, wait=True)
+
+
+def _register_update_general() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_SAFE)
+    @runtime.truenas_errors
+    def update_system_general(properties: Properties) -> WriteResult:
+        """Update general system configuration fields."""
+        return job_call(runtime.get_client(), "system.general.update", properties, wait=True)
+
+
+def _register_update_security() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_SAFE)
+    @runtime.truenas_errors
+    def update_system_security(properties: Properties) -> WriteResult:
+        """Update system security configuration fields."""
+        return job_call(runtime.get_client(), "system.security.update", properties, wait=True)
+
+
+def _register_create_ntp_server() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_SAFE)
+    @runtime.truenas_errors
+    def create_ntp_server(
         address: str,
         burst: bool = False,
         iburst: bool = True,
         prefer: bool = False,
         minpoll: int = 6,
         maxpoll: int = 10,
-    ) -> dict[str, Any]:
+        wait: Wait = True,
+    ) -> WriteResult:
         """Create an NTP server configuration."""
         body = {
             "address": address,
@@ -153,172 +308,24 @@ def _register_create_ntp_server():
             "minpoll": minpoll,
             "maxpoll": maxpoll,
         }
-        return await get_client().api.system.ntpserver.create(body)
+        return job_call(runtime.get_client(), "system.ntpserver.create", body, wait=wait)
 
 
-def _register_delete_ntp_server():
-    if READ_ONLY_MODE:
-        logger.info(
-            "skipping_write_tool", extra={"tool": "delete_ntp_server", "reason": "read_only_mode"}
-        )
-        return
-
-    @mcp.tool()
-    async def delete_ntp_server(id: int) -> dict[str, Any]:
+def _register_delete_ntp_server() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_DESTRUCTIVE)
+    @runtime.truenas_errors
+    def delete_ntp_server(id: Id, wait: Wait = True, confirm: Confirm = False) -> WriteResult:
         """Delete an NTP server configuration."""
-        return await get_client().api.system.ntpserver.delete(id)
+        runtime.require_confirm(confirm, "delete_ntp_server")
+        return job_call(runtime.get_client(), "system.ntpserver.delete", id, wait=wait)
 
 
-# --- Disk Tools ---
-
-
-def do_list_disks(client, filters=None, options=None) -> list[dict[str, Any]]:
-    kwargs = {}
-    if filters:
-        kwargs["filters"] = filters
-    if options:
-        kwargs["options"] = options
-    return client.api.disk.query(**kwargs)
-
-
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def list_disks(
-    name: str | None = None,
-    serial: str | None = None,
-    limit: int | None = None,
-    offset: int | None = None,
-) -> list[dict[str, Any]]:
-    """List physical disks.
-
-    Args:
-        name: Filter by disk name (e.g., ada0, nvme0)
-        serial: Filter by serial number
-        limit: Maximum number of results
-        offset: Number of results to skip
-    """
-    filters = build_filters(name=name, serial=serial)
-    options = build_options(limit=limit, offset=offset)
-    return do_list_disks(get_client(), filters or None, options or None)
-
-
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def disk_temperature_alerts() -> dict[str, Any]:
-    """Get disk temperature alerts."""
-    return get_client().api.disk.temperature_alerts()
-
-
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def disk_get_info(name: str) -> dict[str, Any]:
-    """Get detailed information for a specific disk."""
-    return get_client().api.device.get_info(name)
-
-
-# --- Network Interface Tools ---
-
-
-def do_list_interfaces(client, filters=None, options=None) -> list[dict[str, Any]]:
-    kwargs = {}
-    if filters:
-        kwargs["filters"] = filters
-    if options:
-        kwargs["options"] = options
-    return client.api.interface.query(**kwargs)
-
-
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def list_interfaces(
-    name: str | None = None,
-    type: str | None = None,
-    limit: int | None = None,
-    offset: int | None = None,
-) -> list[dict[str, Any]]:
-    """List network interfaces.
-
-    Args:
-        name: Filter by interface name
-        type: Filter by type (PHYSICAL, VLAN, BRIDGE, LAGG, etc.)
-        limit: Maximum number of results
-        offset: Number of results to skip
-    """
-    filters = build_filters(name=name, type=type)
-    options = build_options(limit=limit, offset=offset)
-    return do_list_interfaces(get_client(), filters or None, options or None)
-
-
-# --- Certificate Tools ---
-
-
-def do_list_certificates(client, filters=None, options=None) -> list[dict[str, Any]]:
-    kwargs = {}
-    if filters:
-        kwargs["filters"] = filters
-    if options:
-        kwargs["options"] = options
-    return client.api.certificate.query(**kwargs)
-
-
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def list_certificates(
-    name: str | None = None,
-    limit: int | None = None,
-    offset: int | None = None,
-) -> list[dict[str, Any]]:
-    """List SSL certificates.
-
-    Args:
-        name: Filter by certificate name
-        limit: Maximum number of results
-        offset: Number of results to skip
-    """
-    filters = build_filters(name=name)
-    options = build_options(limit=limit, offset=offset)
-    return do_list_certificates(get_client(), filters or None, options or None)
-
-
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def certificate_acme_server_choices() -> list[dict[str, Any]]:
-    """Get available ACME server choices."""
-    return get_client().api.certificate.acme_server_choices()
-
-
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def certificate_country_choices() -> list[dict[str, Any]]:
-    """Get available country choices for certificates."""
-    return get_client().api.certificate.country_choices()
-
-
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def certificate_ec_curve_choices() -> list[dict[str, Any]]:
-    """Get available EC curve choices."""
-    return get_client().api.certificate.ec_curve_choices()
-
-
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def certificate_extended_key_usage_choices() -> list[dict[str, Any]]:
-    """Get available extended key usage choices."""
-    return get_client().api.certificate.extended_key_usage_choices()
-
-
-def _register_create_certificate():
-    if READ_ONLY_MODE:
-        logger.info(
-            "skipping_write_tool", extra={"tool": "create_certificate", "reason": "read_only_mode"}
-        )
-        return
-
-    @mcp.tool()
-    async def create_certificate(
-        name: str,
-        type: str,  # CERTIFICATE, CSR, etc.
+def _register_create_certificate() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_SAFE)
+    @runtime.truenas_errors
+    def create_certificate(
+        name: Name,
+        type: str,
         country: str,
         state: str,
         city: str,
@@ -332,27 +339,10 @@ def _register_create_certificate():
         san: list[str] | None = None,
         extended_key_usage: list[str] | None = None,
         lifetime: int = 365,
-    ) -> dict[str, Any]:
-        """Create a certificate or CSR.
-
-        Args:
-            name: Certificate name
-            type: CERTIFICATE or CSR
-            country: Country code
-            state: State/province
-            city: City
-            organization: Organization
-            organizational_unit: Organizational unit
-            common_name: Common name
-            email: Email address
-            key_type: RSA or EC
-            key_length: RSA key length
-            ec_curve: EC curve (if EC)
-            san: Subject Alternative Names
-            extended_key_usage: Extended key usages
-            lifetime: Certificate lifetime in days
-        """
-        body = {
+        wait: Wait = True,
+    ) -> WriteResult:
+        """Create a certificate or CSR."""
+        body: dict[str, Any] = {
             "name": name,
             "type": type,
             "country": country,
@@ -375,98 +365,94 @@ def _register_create_certificate():
             body["san"] = san
         if extended_key_usage:
             body["extended_key_usage"] = extended_key_usage
-        return await get_client().api.certificate.create(body)
+        return job_call(runtime.get_client(), "certificate.create", body, wait=wait)
 
 
-def _register_delete_certificate():
-    if READ_ONLY_MODE:
-        logger.info(
-            "skipping_write_tool", extra={"tool": "delete_certificate", "reason": "read_only_mode"}
-        )
-        return
-
-    @mcp.tool()
-    async def delete_certificate(id: int) -> dict[str, Any]:
+def _register_delete_certificate() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_DESTRUCTIVE)
+    @runtime.truenas_errors
+    def delete_certificate(id: Id, wait: Wait = True, confirm: Confirm = False) -> WriteResult:
         """Delete a certificate."""
-        return await get_client().api.certificate.delete(id)
+        runtime.require_confirm(confirm, "delete_certificate")
+        return job_call(runtime.get_client(), "certificate.delete", id, wait=wait)
 
 
-# --- IPMI Tools ---
+def _register_activate_boot_environment() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_DESTRUCTIVE)
+    @runtime.truenas_errors
+    def activate_boot_environment(
+        name: Name,
+        reboot: bool = False,
+        confirm: Confirm = False,
+    ) -> WriteResult:
+        """Activate a boot environment, optionally rebooting afterwards."""
+        runtime.require_confirm(confirm, "activate_boot_environment")
+        client = runtime.get_client()
+        result = job_call(client, "boot.environment.activate", name, wait=True)
+        if reboot:
+            job_call(client, "system.reboot", 0, wait=False)
+        return result
 
 
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def ipmi_is_loaded() -> bool:
-    """Check if IPMI is loaded."""
-    return get_client().api.ipmi.is_loaded()
-
-
-# --- Boot Environment Tools ---
-
-
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def list_boot_environments() -> list[dict[str, Any]]:
-    """List boot environments."""
-    return get_client().api.boot.environment.query()
-
-
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def get_boot_environment(name: str) -> dict[str, Any]:
-    """Get boot environment details."""
-    return get_client().api.boot.environment.get_instance(name)
-
-
-def _register_activate_boot_environment():
-    if READ_ONLY_MODE:
-        logger.info(
-            "skipping_write_tool",
-            extra={"tool": "activate_boot_environment", "reason": "read_only_mode"},
-        )
-        return
-
-    @mcp.tool()
-    async def activate_boot_environment(name: str, reboot: bool = False) -> dict[str, Any]:
-        """Activate a boot environment.
-
-        Args:
-            name: Boot environment name
-            reboot: Reboot after activation
-        """
-        return await get_client().api.boot.environment.activate(name, reboot)
-
-
-def _register_create_boot_environment():
-    if READ_ONLY_MODE:
-        logger.info(
-            "skipping_write_tool",
-            extra={"tool": "create_boot_environment", "reason": "read_only_mode"},
-        )
-        return
-
-    @mcp.tool()
-    async def create_boot_environment(name: str, source: str | None = None) -> dict[str, Any]:
-        """Create a boot environment.
-
-        Args:
-            name: New boot environment name
-            source: Source boot environment (optional)
-        """
-        body = {"name": name}
+def _register_create_boot_environment() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_SAFE)
+    @runtime.truenas_errors
+    def create_boot_environment(
+        name: Name,
+        source: str | None = None,
+        wait: Wait = True,
+    ) -> WriteResult:
+        """Create a boot environment, optionally cloned from a source."""
+        body: dict[str, Any] = {"name": name}
         if source:
             body["source"] = source
-        return await get_client().api.boot.environment.create(body)
+        return job_call(runtime.get_client(), "boot.environment.create", body, wait=wait)
 
 
-# Register all write tools
-_register_reboot()
-_register_shutdown()
-_register_update_general()
-_register_update_security()
-_register_create_ntp_server()
-_register_delete_ntp_server()
-_register_create_certificate()
-_register_delete_certificate()
-_register_activate_boot_environment()
-_register_create_boot_environment()
+_WRITE_REGISTRARS = (
+    _register_reboot,
+    _register_shutdown,
+    _register_update_general,
+    _register_update_security,
+    _register_create_ntp_server,
+    _register_delete_ntp_server,
+    _register_create_certificate,
+    _register_delete_certificate,
+    _register_activate_boot_environment,
+    _register_create_boot_environment,
+)
+
+
+def register_writes() -> None:
+    """Register this domain's write tools."""
+    for register in _WRITE_REGISTRARS:
+        register()
+
+
+__all__ = [
+    "do_list_certificates",
+    "do_list_disks",
+    "do_list_interfaces",
+    "do_list_ntp_servers",
+    "get_boot_environment",
+    "get_disk_info",
+    "get_disk_temperature_alerts",
+    "get_fips_available",
+    "get_fips_enabled",
+    "get_ipmi_status",
+    "get_system_general_config",
+    "get_system_info",
+    "get_system_security_config",
+    "get_system_security_info",
+    "list_boot_environments",
+    "list_certificate_acme_server_choices",
+    "list_certificate_country_choices",
+    "list_certificate_ec_curve_choices",
+    "list_certificate_extended_key_usage_choices",
+    "list_certificates",
+    "list_disks",
+    "list_interfaces",
+    "list_ntp_servers",
+    "list_system_country_choices",
+    "register_writes",
+]

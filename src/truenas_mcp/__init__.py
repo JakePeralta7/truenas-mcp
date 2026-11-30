@@ -1,5 +1,8 @@
-"""truenas-mcp: MCP server for TrueNAS WebSocket JSON-RPC API."""
+"""truenas-mcp: an MCP server for the TrueNAS middleware API."""
 
-__version__ = "0.1.0"
-__author__ = "TrueNAS MCP Contributors"
-__license__ = "MIT"
+from __future__ import annotations
+
+from truenas_mcp._version import __version__
+from truenas_mcp.server import main
+
+__all__ = ["__version__", "main"]

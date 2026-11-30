@@ -1,90 +1,139 @@
-"""WebSocket JSON-RPC client wrapper for TrueNAS middleware.
+"""The only place truenas-mcp talks to the TrueNAS middleware.
 
-Provides a small wrapper around `pytruenas.TrueNASClient` so domain
-helpers never touch the raw client directly. Handles connection lifecycle,
-error conversion, and provides query/filter helpers.
+The production driver is wrapped in a small handle that carries the validated
+settings alongside the driver. Helpers never touch ``pytruenas`` directly:
+every call goes through :meth:`TruenasClientHandle.query` (reads),
+:meth:`TruenasClientHandle.call`/:meth:`call_write` (mutations) or the
+download/upload side channels.
+
+``pytruenas`` 0.7.x exposes middleware methods as **synchronous,
+positional-only** calls: ``client.api.pool.query(filters, options)`` — keyword
+arguments other than the documented call options (``job``, ``_timeout``, ...)
+raise ``TypeError``. This module is the single place that knows that.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, cast
 
 from pytruenas import TrueNASClient
+from pytruenas.auth import Credentials
+
+from truenas_mcp import runtime
+
+if TYPE_CHECKING:
+    from truenas_mcp.server import Settings
 
 
-class TruenasError(Exception):
-    """Wrapper for TrueNAS errors to avoid importing pytruenas in server.py."""
+@dataclass(frozen=True)
+class TruenasClientHandle:
+    """Injected driver plus the settings that govern every call."""
 
-    pass
-
-
-# Re-export for convenience
-__all__ = [
-    "TruenasClientWrapper",
-    "TruenasError",
-    "create_client",
-    "build_filters",
-    "build_options",
-    "build_filter_or",
-    "build_filter_and",
-]
-
-
-class TruenasClientWrapper:
-    """Wrapper around TrueNASClient providing synchronous API access."""
-
-    def __init__(self, client: TrueNASClient):
-        self._client = client
+    driver: TrueNASClient = field(repr=False)
+    settings: Settings
 
     @property
-    def api(self):
-        return self._client.api
+    def api(self) -> Any:
+        """The root ``pytruenas`` API namespace."""
+        return self.driver.api
 
-    def query(self, namespace: str, method: str, *args, **kwargs):
-        """Call a query method on the API namespace (synchronous)."""
-        api_ns = getattr(self._client.api, namespace)
-        meth = getattr(api_ns, method)
-        return meth(*args, **kwargs)
+    def _namespace(self, path: str) -> Any:
+        namespace: Any = self.driver.api
+        for part in path.split("."):
+            namespace = getattr(namespace, part)
+        return namespace
+
+    def query(
+        self,
+        path: str,
+        filters: list[Any] | None = None,
+        options: dict[str, Any] | None = None,
+        *,
+        method: str = "query",
+    ) -> list[dict[str, Any]]:
+        """Run a list method (``query`` by default) and return its rows."""
+        namespace = self._namespace(path)
+        query_method = getattr(namespace, method)
+        if not filters and not options:
+            rows = query_method()
+        elif not options:
+            rows = query_method(filters or [])
+        else:
+            rows = query_method(filters or [], options)
+        return list(rows or [])
+
+    def call(self, path: str, *args: Any, wait: bool = False) -> Any:
+        """Call a middleware method positionally.
+
+        ``wait=True`` asks ``pytruenas`` to wait for the job the method starts
+        (methods that are not jobs return normally).
+        """
+        namespace = self._namespace(path)
+        if wait:
+            return namespace(*args, job=True, _timeout=self.settings.job_timeout)
+        return namespace(*args)
+
+    def call_write(self, path: str, *args: Any, wait: bool = False) -> Any:
+        """Call a mutating middleware method, failing closed when read-only."""
+        runtime.ensure_writes_allowed()
+        return self.call(path, *args, wait=wait)
+
+    def wait(self, job_id: int, *, timeout: float | None = None) -> Any:
+        """Block until a middleware job finishes and return its result."""
+        return self.driver.wait(job_id, timeout=timeout)
+
+    def download(self, method: str, *args: Any) -> bytes:
+        """Fetch bytes produced by a middleware download method."""
+        return cast(bytes, self.driver.download(method, *args, wait=True))
+
+    def upload(self, data: bytes, method: str, *args: Any, wait: bool = True) -> Any:
+        """Upload bytes for a middleware method that consumes them."""
+        return self.driver.upload(data, method, *args, wait=wait)
+
+    def close(self) -> None:
+        """Close the underlying websocket connection."""
+        self.driver.close()
 
 
-def _create_client_async(settings) -> TrueNASClient:
-    """Create and authenticate a TrueNASClient."""
-    from pytruenas.auth import Credentials
-
+def create_client(settings: Settings) -> TruenasClientHandle:
+    """Build and authenticate the production client from validated settings."""
     if settings.local:
-        # Local connection via unix socket - no auth needed
-        client = TrueNASClient()
+        driver = TrueNASClient(timeout=settings.timeout)
     else:
-        client = TrueNASClient(
+        driver = TrueNASClient(
             settings.url,
             verify=settings.verify_ssl,
+            timeout=settings.timeout,
         )
-        # Create credentials with API key (and optional username)
-        creds = Credentials.from_host_credentials(
+        credentials = Credentials.from_host_credentials(
             username=settings.username,
             api_key=settings.api_key,
         )
-        client.login(creds)
-    return client
+        driver.login(credentials)
+    return TruenasClientHandle(driver=driver, settings=settings)
 
 
-def create_client(settings) -> TruenasClientWrapper:
-    """Create a TrueNASClientWrapper with authenticated connection."""
-    client = _create_client_async(settings)
-    return TruenasClientWrapper(client)
+def validate_page(limit: int, offset: int, max_rows: int) -> tuple[int, int]:
+    """Validate and clamp the limit/offset pair used by paginated list tools."""
+    if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
+        raise ValueError(f"limit: must be >= 1 (got {limit!r})")
+    if not isinstance(offset, int) or isinstance(offset, bool) or offset < 0:
+        raise ValueError(f"offset: must be >= 0 (got {offset!r})")
+    return min(limit, max_rows), offset
 
 
-def build_filters(**kwargs: Any) -> list[list]:
+def build_filters(**kwargs: Any) -> list[list[Any]]:
     """Convert keyword args to TrueNAS filter format.
 
     Example:
         build_filters(name="mypool", status="HEALTHY")
         -> [["name", "=", "mypool"], ["status", "=", "HEALTHY"]]
     """
-    filters = []
-    for k, v in kwargs.items():
-        if v is not None:
-            filters.append([k, "=", v])
+    filters: list[list[Any]] = []
+    for key, value in kwargs.items():
+        if value is not None:
+            filters.append([key, "=", value])
     return filters
 
 
@@ -95,52 +144,49 @@ def build_options(
     select: list[str] | None = None,
     count: bool = False,
 ) -> dict[str, Any]:
-    """Build query options dict for TrueNAS API."""
-    opts: dict[str, Any] = {}
+    """Build the query options dict for the TrueNAS API."""
+    options: dict[str, Any] = {}
     if limit is not None:
-        opts["limit"] = limit
+        options["limit"] = limit
     if offset is not None:
-        opts["offset"] = offset
+        options["offset"] = offset
     if order_by is not None:
-        opts["order_by"] = order_by
+        options["order_by"] = order_by
     if select is not None:
-        opts["select"] = select
+        options["select"] = select
     if count:
-        opts["count"] = True
-    return opts
+        options["count"] = True
+    return options
 
 
-def build_filter_or(
-    *conditions: list[list],
-) -> list:
-    """Build an OR filter from multiple conditions.
-
-    Example:
-        build_filter_or(
-            ["name", "=", "pool1"],
-            ["name", "=", "pool2"]
-        )
-        -> [["OR", [["name", "=", "pool1"]], [["name", "=", "pool2"]]]]
-    """
+def build_filter_or(*conditions: list[Any]) -> list[Any]:
+    """Build an OR filter from multiple conditions."""
     if not conditions:
         return []
     if len(conditions) == 1:
         return conditions[0]
-    result: list = ["OR"]
-    for cond in conditions:
-        result.append(cond)
+    result: list[Any] = ["OR"]
+    result.extend(conditions)
     return result
 
 
-def build_filter_and(
-    *conditions: list[list],
-) -> list:
+def build_filter_and(*conditions: list[Any]) -> list[Any]:
     """Build an AND filter from multiple conditions."""
     if not conditions:
         return []
     if len(conditions) == 1:
         return conditions[0]
-    result: list = ["AND"]
-    for cond in conditions:
-        result.append(cond)
+    result: list[Any] = ["AND"]
+    result.extend(conditions)
     return result
+
+
+__all__ = [
+    "TruenasClientHandle",
+    "build_filter_and",
+    "build_filter_or",
+    "build_filters",
+    "build_options",
+    "create_client",
+    "validate_page",
+]

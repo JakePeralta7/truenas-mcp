@@ -11,28 +11,57 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: Check (Python 3.15)
+  lint:
+    name: Lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.15"
-
-      - name: Install uv
-        run: pip install uv
-
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v7
       - name: Install dependencies
         run: uv sync --group dev
-
-      - name: Lint (ruff)
-        continue-on-error: true
+      - name: Ruff check
         run: uv run ruff check .
+      - name: Ruff format
+        run: uv run ruff format --check .
 
+  typecheck:
+    name: Type check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v7
+      - name: Install dependencies
+        run: uv sync --group dev
       - name: Type check (pyright)
-        run: uv run pyright src/truenas_mcp
+        run: uv run pyright
 
+  test:
+    name: Test (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.12", "3.15"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      - uses: astral-sh/setup-uv@v7
+      - name: Install dependencies
+        run: uv sync --group dev
       - name: Tests
-        run: uv run pytest -q
+        run: uv run pytest -q --cov=truenas_mcp --cov-report=term-missing --cov-fail-under=75
+
+  docker:
+    name: Docker build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build image
+        run: docker build -t truenas-mcp:ci .

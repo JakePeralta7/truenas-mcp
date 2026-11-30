@@ -1,0 +1,42 @@
+<evaluation>
+  <qa_pair>
+    <question>What is the name of the boot pool on the reference appliance?</question>
+    <answer>boot-pool</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>How many datasets exist under the tank pool?</question>
+    <answer>2</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Which dataset is the backup target under the tank pool?</question>
+    <answer>tank/backup</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>What is the full name of the only snapshot of tank/data?</question>
+    <answer>tank/data@daily</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Which SMB share exposes /mnt/tank/media?</question>
+    <answer>media</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>What is the id of the NFS share for /mnt/tank/data?</question>
+    <answer>1</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Which installed application is stopped?</question>
+    <answer>plex</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Which virtual machine is running?</question>
+    <answer>ubuntu</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>What is the UID of the local user alice?</question>
+    <answer>1000</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Which group contains the user alice?</question>
+    <answer>ops</answer>
+  </qa_pair>
+</evaluation>

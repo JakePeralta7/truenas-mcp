@@ -1,0 +1,92 @@
+"""Tests for application/container tools."""
+
+from __future__ import annotations
+
+import pytest
+from mcp.server.mcpserver.exceptions import ToolError
+
+from tests.fakes import call_tool, make_client
+from truenas_mcp import runtime
+from truenas_mcp.helpers import app
+
+
+def test_list_apps_returns_envelope() -> None:
+    client = make_client(rows={"app": [{"name": "plex"}]})
+
+    result = app.do_list_apps(client, state="RUNNING")
+
+    assert result["items"] == [{"name": "plex"}]
+    assert client.calls[0].args[0] == [["state", "=", "RUNNING"]]
+
+
+def test_list_app_images_queries_image_namespace() -> None:
+    client = make_client(responses={"app.image.query": []})
+    runtime.set_client(client)
+
+    call_tool("list_app_images", {})
+
+    assert client.calls[0].path == "app.image.query"
+
+
+def test_start_app() -> None:
+    client = make_client()
+    runtime.set_client(client)
+
+    call_tool("start_app", {"name": "plex"})
+
+    assert client.calls[0].path == "app.start"
+    assert client.calls[0].args == ("plex",)
+
+
+def test_redeploy_app_sends_force_option() -> None:
+    client = make_client()
+    runtime.set_client(client)
+
+    call_tool("redeploy_app", {"name": "plex", "force": True})
+
+    assert client.calls[0].path == "app.redeploy"
+    assert client.calls[0].args == ("plex", {"force": True})
+
+
+def test_delete_app_requires_confirmation() -> None:
+    client = make_client()
+    runtime.set_client(client)
+
+    with pytest.raises(ToolError):
+        call_tool("delete_app", {"name": "plex"})
+
+    assert client.calls == []
+
+
+def test_delete_app_sends_remove_data() -> None:
+    client = make_client()
+    runtime.set_client(client)
+
+    call_tool("delete_app", {"name": "plex", "remove_data": True, "confirm": True})
+
+    assert client.calls[0].path == "app.delete"
+    assert client.calls[0].args == ("plex", {"remove_data": True})
+
+
+def test_app_registry_create_builds_body() -> None:
+    client = make_client()
+    runtime.set_client(client)
+
+    call_tool(
+        "app_registry_create",
+        {"url": "ghcr.io", "username": "alice", "password": "token"},
+    )
+
+    body = client.calls[0].args[0]
+    assert body == {
+        "url": "ghcr.io",
+        "username": "alice",
+        "password": "token",
+    }
+
+
+def test_app_registry_delete_requires_confirmation() -> None:
+    runtime.set_client(make_client())
+    with pytest.raises(ToolError) as caught:
+        call_tool("app_registry_delete", {"id": 1})
+    assert "CONFIRMATION_REQUIRED" in str(caught.value)

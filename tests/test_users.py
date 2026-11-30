@@ -1,0 +1,91 @@
+"""Tests for user and group tools."""
+
+from __future__ import annotations
+
+import pytest
+from mcp.server.mcpserver.exceptions import ToolError
+
+from tests.fakes import call_tool, make_client
+from truenas_mcp import runtime
+from truenas_mcp.helpers import user
+
+
+def test_list_users_returns_envelope_and_filters() -> None:
+    client = make_client(rows={"user": [{"username": "root"}]})
+
+    result = user.do_list_users(client, username="root", builtin=True)
+
+    assert result["items"] == [{"username": "root"}]
+    assert client.calls[0].args[0] == [
+        ["username", "=", "root"],
+        ["builtin", "=", True],
+    ]
+
+
+def test_get_next_uid() -> None:
+    client = make_client(responses={"user.get_next_uid": 3000})
+    runtime.set_client(client)
+
+    call_tool("get_next_uid", {})
+
+    assert client.calls[0].path == "user.get_next_uid"
+
+
+def test_create_user_builds_body() -> None:
+    client = make_client()
+    runtime.set_client(client)
+
+    call_tool(
+        "create_user",
+        {"username": "alice", "full_name": "Alice", "password": "s3cret"},
+    )
+
+    body = client.calls[0].args[0]
+    assert body["username"] == "alice"
+    assert body["password"] == "s3cret"
+    assert body["locked"] is False
+
+
+def test_delete_user_requires_confirmation() -> None:
+    runtime.set_client(make_client())
+    with pytest.raises(ToolError) as caught:
+        call_tool("delete_user", {"username": "alice"})
+    assert "CONFIRMATION_REQUIRED" in str(caught.value)
+
+
+def test_set_user_password_requires_confirmation() -> None:
+    client = make_client()
+    runtime.set_client(client)
+
+    with pytest.raises(ToolError):
+        call_tool("set_user_password", {"username": "alice", "password": "new"})
+
+    assert client.calls == []
+
+
+def test_set_user_password_sends_values() -> None:
+    client = make_client()
+    runtime.set_client(client)
+
+    call_tool(
+        "set_user_password",
+        {"username": "alice", "password": "new", "confirm": True},
+    )
+
+    assert client.calls[0].path == "user.set_password"
+    assert client.calls[0].args == ("alice", "new")
+
+
+def test_list_groups_returns_envelope() -> None:
+    client = make_client(rows={"group": [{"name": "wheel"}]})
+
+    result = user.do_list_groups(client)
+
+    assert result["items"] == [{"name": "wheel"}]
+    assert set(result) == {
+        "items",
+        "returned_count",
+        "has_more",
+        "next_offset",
+        "query_id",
+    }

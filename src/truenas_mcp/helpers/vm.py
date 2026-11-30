@@ -1,236 +1,200 @@
-"""Virtual Machine management tools."""
+"""Virtual machine management tools."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from truenas_mcp.client import TruenasError, build_filters, build_options
-from truenas_mcp.server import READ_ONLY, READ_ONLY_MODE, get_client, logger, mcp, truenas_errors
+from truenas_mcp import runtime
+from truenas_mcp.client import TruenasClientHandle, build_filters
+from truenas_mcp.helpers._shared import job_call, one, paged
+from truenas_mcp.results import ListResult, WriteResult
+from truenas_mcp.schema import Confirm, Id, Limit, Offset, Properties, VmName, Wait
 
-# --- VM Tools ---
-
-
-def do_list_vms(client, filters=None, options=None) -> list[dict[str, Any]]:
-    kwargs = {}
-    if filters:
-        kwargs["filters"] = filters
-    if options:
-        kwargs["options"] = options
-    return client.api.vm.query(**kwargs)
+# --- Reads -----------------------------------------------------------------
 
 
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def list_vms(
+def do_list_vms(
+    client: TruenasClientHandle,
+    *,
     name: str | None = None,
-    status: str | None = None,  # RUNNING, STOPPED, etc.
-    limit: int | None = None,
-    offset: int | None = None,
-) -> list[dict[str, Any]]:
-    """List virtual machines.
-
-    Args:
-        name: Filter by VM name
-        status: Filter by VM status
-        limit: Maximum number of results
-        offset: Number of results to skip
-    """
-    filters = build_filters(name=name, status=status)
-    options = build_options(limit=limit, offset=offset)
-    return do_list_vms(get_client(), filters or None, options or None)
+    status: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> ListResult:
+    return paged(
+        client,
+        "vm",
+        filters=build_filters(name=name, status=status),
+        limit=limit,
+        offset=offset,
+    )
 
 
-def do_get_vm(client, name: str) -> dict[str, Any]:
-    filters = build_filters(name=name)
-    results = client.api.vm.query(filters, build_options(limit=1))
-    if not results:
-        raise TruenasError(f"VM not found: {name}")
-    return results[0]
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def list_vms(
+    name: VmName | None = None,
+    status: str | None = None,
+    limit: Limit = 50,
+    offset: Offset = 0,
+) -> ListResult:
+    """List virtual machines (paginated)."""
+    return do_list_vms(runtime.get_client(), name=name, status=status, limit=limit, offset=offset)
 
 
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def get_vm(name: str) -> dict[str, Any]:
-    """Get detailed information about a specific VM."""
-    return do_get_vm(get_client(), name)
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def get_vm(name: VmName) -> dict[str, Any]:
+    """Get one virtual machine by name."""
+    return one(runtime.get_client(), "vm", build_filters(name=name), f"VM {name!r}")
 
 
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def vm_status(name: str) -> dict[str, Any]:
-    """Get the power status of a VM."""
-    return get_client().api.vm.status(name)
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def get_vm_status(name: VmName) -> dict[str, Any]:
+    """Get the power state of a virtual machine."""
+    return runtime.get_client().call("vm.status", name)
 
 
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def get_vm_console(name: str) -> dict[str, Any]:
-    """Get console connection information for a VM."""
-    return get_client().api.vm.get_console(name)
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def get_vm_console(name: VmName) -> dict[str, Any]:
+    """Get console connection information for a virtual machine."""
+    return runtime.get_client().call("vm.get_console", name)
 
 
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def vm_get_display_web_uri(name: str) -> dict[str, Any]:
-    """Get the web display URI for a VM's VNC/Spice console."""
-    return get_client().api.vm.get_display_web_uri(name)
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def get_vm_display_web_uri(name: VmName) -> dict[str, Any]:
+    """Get the web display URI for a VM's VNC/SPICE console."""
+    return runtime.get_client().call("vm.get_display_web_uri", name)
 
 
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def list_vm_devices(name: str) -> list[dict[str, Any]]:
-    """List devices attached to a VM."""
-    return get_client().api.vm.device.query(build_filters(vm=name))
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def list_vm_devices(name: VmName) -> list[dict[str, Any]]:
+    """List devices attached to a virtual machine."""
+    return runtime.get_client().call("vm.device.query", build_filters(vm=name))
 
 
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def vm_get_available_memory() -> dict[str, Any]:
-    """Get available memory for VM allocation."""
-    return get_client().api.vm.get_available_memory()
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def get_vm_available_memory() -> dict[str, Any]:
+    """Get memory available for VM allocation."""
+    return runtime.get_client().call("vm.get_available_memory")
 
 
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def vm_cpu_model_choices() -> list[dict[str, Any]]:
-    """Get available CPU model choices for VMs."""
-    return get_client().api.vm.cpu_model_choices()
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def list_vm_cpu_model_choices() -> list[dict[str, Any]]:
+    """List CPU model choices for VMs."""
+    return runtime.get_client().call("vm.cpu_model_choices")
 
 
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def vm_guest_architecture_and_machine_choices() -> list[dict[str, Any]]:
-    """Get available guest architecture and machine type choices."""
-    return get_client().api.vm.guest_architecture_and_machine_choices()
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def list_vm_guest_architecture_choices() -> list[dict[str, Any]]:
+    """List guest architecture and machine choices."""
+    return runtime.get_client().call("vm.guest_architecture_and_machine_choices")
 
 
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def vm_bootloader_ovmf_choices() -> list[dict[str, Any]]:
-    """Get available OVMF bootloader choices."""
-    return get_client().api.vm.bootloader_ovmf_choices()
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def list_vm_bootloader_ovmf_choices() -> list[dict[str, Any]]:
+    """List OVMF bootloader choices."""
+    return runtime.get_client().call("vm.bootloader_ovmf_choices")
 
 
-@mcp.tool(annotations=READ_ONLY)
-@truenas_errors
-async def vm_resolution_choices() -> list[dict[str, Any]]:
-    """Get available display resolution choices."""
-    return get_client().api.vm.resolution_choices()
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
+def list_vm_resolution_choices() -> list[dict[str, Any]]:
+    """List display resolution choices."""
+    return runtime.get_client().call("vm.resolution_choices")
 
 
-def _register_start_vm():
-    if READ_ONLY_MODE:
-        logger.info("skipping_write_tool", extra={"tool": "start_vm", "reason": "read_only_mode"})
-        return
+# --- Writes ----------------------------------------------------------------
 
-    @mcp.tool()
-    async def start_vm(name: str) -> dict[str, Any]:
+
+def _register_start_vm() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_SAFE)
+    @runtime.truenas_errors
+    def start_vm(name: VmName, wait: Wait = True) -> WriteResult:
         """Start a virtual machine."""
-        return await get_client().api.vm.start(name)
+        return job_call(runtime.get_client(), "vm.start", name, wait=wait)
 
 
-def _register_stop_vm():
-    if READ_ONLY_MODE:
-        logger.info("skipping_write_tool", extra={"tool": "stop_vm", "reason": "read_only_mode"})
-        return
-
-    @mcp.tool()
-    async def stop_vm(name: str, force: bool = False) -> dict[str, Any]:
-        """Stop a virtual machine.
-
-        Args:
-            name: VM name
-            force: Force power off
-        """
-        return await get_client().api.vm.stop(name, force=force)
+def _register_stop_vm() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_DESTRUCTIVE)
+    @runtime.truenas_errors
+    def stop_vm(
+        name: VmName,
+        force: bool = False,
+        wait: Wait = True,
+        confirm: Confirm = False,
+    ) -> WriteResult:
+        """Stop a virtual machine, optionally forcing a power off."""
+        runtime.require_confirm(confirm, "stop_vm")
+        return job_call(runtime.get_client(), "vm.stop", name, {"force": force}, wait=wait)
 
 
-def _register_restart_vm():
-    if READ_ONLY_MODE:
-        logger.info("skipping_write_tool", extra={"tool": "restart_vm", "reason": "read_only_mode"})
-        return
-
-    @mcp.tool()
-    async def restart_vm(name: str, force: bool = False) -> dict[str, Any]:
-        """Restart a virtual machine.
-
-        Args:
-            name: VM name
-            force: Force restart
-        """
-        return await get_client().api.vm.restart(name, force=force)
+def _register_restart_vm() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_DESTRUCTIVE)
+    @runtime.truenas_errors
+    def restart_vm(
+        name: VmName,
+        force: bool = False,
+        wait: Wait = True,
+        confirm: Confirm = False,
+    ) -> WriteResult:
+        """Restart a virtual machine."""
+        runtime.require_confirm(confirm, "restart_vm")
+        return job_call(runtime.get_client(), "vm.restart", name, {"force": force}, wait=wait)
 
 
-def _register_poweroff_vm():
-    if READ_ONLY_MODE:
-        logger.info(
-            "skipping_write_tool", extra={"tool": "poweroff_vm", "reason": "read_only_mode"}
-        )
-        return
-
-    @mcp.tool()
-    async def poweroff_vm(name: str) -> dict[str, Any]:
-        """Power off a virtual machine (hard shutdown)."""
-        return await get_client().api.vm.poweroff(name)
+def _register_poweroff_vm() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_DESTRUCTIVE)
+    @runtime.truenas_errors
+    def poweroff_vm(name: VmName, wait: Wait = True, confirm: Confirm = False) -> WriteResult:
+        """Hard power off a virtual machine."""
+        runtime.require_confirm(confirm, "poweroff_vm")
+        return job_call(runtime.get_client(), "vm.poweroff", name, wait=wait)
 
 
-def _register_suspend_vm():
-    if READ_ONLY_MODE:
-        logger.info("skipping_write_tool", extra={"tool": "suspend_vm", "reason": "read_only_mode"})
-        return
-
-    @mcp.tool()
-    async def suspend_vm(name: str) -> dict[str, Any]:
-        """Suspend a virtual machine (save state to disk)."""
-        return await get_client().api.vm.suspend(name)
+def _register_suspend_vm() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_SAFE)
+    @runtime.truenas_errors
+    def suspend_vm(name: VmName, wait: Wait = True) -> WriteResult:
+        """Suspend a virtual machine."""
+        return job_call(runtime.get_client(), "vm.suspend", name, wait=wait)
 
 
-def _register_resume_vm():
-    if READ_ONLY_MODE:
-        logger.info("skipping_write_tool", extra={"tool": "resume_vm", "reason": "read_only_mode"})
-        return
-
-    @mcp.tool()
-    async def resume_vm(name: str) -> dict[str, Any]:
+def _register_resume_vm() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_SAFE)
+    @runtime.truenas_errors
+    def resume_vm(name: VmName, wait: Wait = True) -> WriteResult:
         """Resume a suspended virtual machine."""
-        return await get_client().api.vm.resume(name)
+        return job_call(runtime.get_client(), "vm.resume", name, wait=wait)
 
 
-def _register_create_vm():
-    if READ_ONLY_MODE:
-        logger.info("skipping_write_tool", extra={"tool": "create_vm", "reason": "read_only_mode"})
-        return
-
-    @mcp.tool()
-    async def create_vm(
-        name: str,
+def _register_create_vm() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_SAFE)
+    @runtime.truenas_errors
+    def create_vm(
+        name: VmName,
         description: str | None = None,
         vcpus: int = 2,
-        memory: int = 2048,  # MiB
-        bootloader: str = "UEFI",  # UEFI, GRUB
+        memory: int = 2048,
+        bootloader: str = "UEFI",
         cpu_model: str = "host-passthrough",
         machine: str = "q35",
         autostart: bool = False,
         timezone: str = "UTC",
         shutdown_timeout: int = 90,
-        devices: list[dict] | None = None,
-    ) -> dict[str, Any]:
-        """Create a new virtual machine.
-
-        Args:
-            name: VM name
-            description: Description
-            vcpus: Number of virtual CPUs
-            memory: Memory in MiB
-            bootloader: UEFI or GRUB
-            cpu_model: CPU model (e.g., host-passthrough, Haswell-noTSX)
-            machine: Machine type (e.g., q35, pc-q35)
-            autostart: Start on boot
-            timezone: Timezone
-            shutdown_timeout: Shutdown timeout in seconds
-            devices: List of device configs (disks, nics, etc.)
-        """
-        body = {
+        devices: list[dict[str, Any]] | None = None,
+        wait: Wait = True,
+    ) -> WriteResult:
+        """Create a virtual machine."""
+        body: dict[str, Any] = {
             "name": name,
             "vcpus": vcpus,
             "memory": memory,
@@ -245,118 +209,127 @@ def _register_create_vm():
             body["description"] = description
         if devices:
             body["devices"] = devices
-        return await get_client().api.vm.create(body)
+        return job_call(runtime.get_client(), "vm.create", body, wait=wait)
 
 
-def _register_delete_vm():
-    if READ_ONLY_MODE:
-        logger.info("skipping_write_tool", extra={"tool": "delete_vm", "reason": "read_only_mode"})
-        return
-
-    @mcp.tool()
-    async def delete_vm(name: str, force: bool = False) -> dict[str, Any]:
-        """Delete a virtual machine.
-
-        Args:
-            name: VM name
-            force: Force deletion
-        """
-        return await get_client().api.vm.delete(name, force=force)
+def _register_delete_vm() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_DESTRUCTIVE)
+    @runtime.truenas_errors
+    def delete_vm(
+        name: VmName,
+        force: bool = False,
+        wait: Wait = True,
+        confirm: Confirm = False,
+    ) -> WriteResult:
+        """Delete a virtual machine."""
+        runtime.require_confirm(confirm, "delete_vm")
+        return job_call(runtime.get_client(), "vm.delete", name, {"force": force}, wait=wait)
 
 
-def _register_update_vm():
-    if READ_ONLY_MODE:
-        logger.info("skipping_write_tool", extra={"tool": "update_vm", "reason": "read_only_mode"})
-        return
-
-    @mcp.tool()
-    async def update_vm(name: str, **kwargs) -> dict[str, Any]:
-        """Update a virtual machine configuration.
-
-        Args:
-            name: VM name
-            **kwargs: Properties to update (vcpus, memory, bootloader, etc.)
-        """
-        return await get_client().api.vm.update(name, kwargs)
+def _register_update_vm() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_SAFE)
+    @runtime.truenas_errors
+    def update_vm(name: VmName, properties: Properties, wait: Wait = True) -> WriteResult:
+        """Update a virtual machine configuration."""
+        return job_call(runtime.get_client(), "vm.update", name, properties, wait=wait)
 
 
-def _register_clone_vm():
-    if READ_ONLY_MODE:
-        logger.info("skipping_write_tool", extra={"tool": "clone_vm", "reason": "read_only_mode"})
-        return
-
-    @mcp.tool()
-    async def clone_vm(name: str, new_name: str, description: str | None = None) -> dict[str, Any]:
-        """Clone a virtual machine.
-
-        Args:
-            name: Source VM name
-            new_name: New VM name
-            description: Description for clone
-        """
-        body = {"new_name": new_name}
+def _register_clone_vm() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_SAFE)
+    @runtime.truenas_errors
+    def clone_vm(
+        name: VmName,
+        new_name: VmName,
+        description: str | None = None,
+        wait: Wait = True,
+    ) -> WriteResult:
+        """Clone a virtual machine."""
+        body: dict[str, Any] = {"new_name": new_name}
         if description:
             body["description"] = description
-        return await get_client().api.vm.clone(name, body)
+        return job_call(runtime.get_client(), "vm.clone", name, body, wait=wait)
 
 
-def _register_vm_device_create():
-    if READ_ONLY_MODE:
-        logger.info(
-            "skipping_write_tool", extra={"tool": "vm_device_create", "reason": "read_only_mode"}
-        )
-        return
-
-    @mcp.tool()
-    async def vm_device_create(vm: str, dtype: str, attributes: dict) -> dict[str, Any]:
-        """Add a device to a VM.
-
-        Args:
-            vm: VM name
-            dtype: Device type (DISK, NIC, CDROM, etc.)
-            attributes: Device-specific attributes
-        """
+def _register_vm_device_create() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_SAFE)
+    @runtime.truenas_errors
+    def vm_device_create(
+        vm: VmName, dtype: str, attributes: dict[str, Any], wait: Wait = True
+    ) -> WriteResult:
+        """Add a device to a virtual machine."""
         body = {"vm": vm, "dtype": dtype, "attributes": attributes}
-        return await get_client().api.vm.device.create(body)
+        return job_call(runtime.get_client(), "vm.device.create", body, wait=wait)
 
 
-def _register_vm_device_delete():
-    if READ_ONLY_MODE:
-        logger.info(
-            "skipping_write_tool", extra={"tool": "vm_device_delete", "reason": "read_only_mode"}
+def _register_vm_device_delete() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_DESTRUCTIVE)
+    @runtime.truenas_errors
+    def vm_device_delete(
+        vm: VmName,
+        device_id: Id,
+        wait: Wait = True,
+        confirm: Confirm = False,
+    ) -> WriteResult:
+        """Remove a device from a virtual machine."""
+        runtime.require_confirm(confirm, "vm_device_delete")
+        return job_call(runtime.get_client(), "vm.device.delete", vm, device_id, wait=wait)
+
+
+def _register_vm_device_update() -> None:
+    @runtime.mcp.tool(annotations=runtime.WRITE_SAFE)
+    @runtime.truenas_errors
+    def vm_device_update(
+        vm: VmName,
+        device_id: Id,
+        attributes: dict[str, Any],
+        wait: Wait = True,
+    ) -> WriteResult:
+        """Update a virtual machine device."""
+        return job_call(
+            runtime.get_client(),
+            "vm.device.update",
+            vm,
+            device_id,
+            attributes,
+            wait=wait,
         )
-        return
-
-    @mcp.tool()
-    async def vm_device_delete(vm: str, device_id: int) -> dict[str, Any]:
-        """Remove a device from a VM."""
-        return await get_client().api.vm.device.delete(vm, device_id)
 
 
-def _register_vm_device_update():
-    if READ_ONLY_MODE:
-        logger.info(
-            "skipping_write_tool", extra={"tool": "vm_device_update", "reason": "read_only_mode"}
-        )
-        return
+_WRITE_REGISTRARS = (
+    _register_start_vm,
+    _register_stop_vm,
+    _register_restart_vm,
+    _register_poweroff_vm,
+    _register_suspend_vm,
+    _register_resume_vm,
+    _register_create_vm,
+    _register_delete_vm,
+    _register_update_vm,
+    _register_clone_vm,
+    _register_vm_device_create,
+    _register_vm_device_delete,
+    _register_vm_device_update,
+)
 
-    @mcp.tool()
-    async def vm_device_update(vm: str, device_id: int, attributes: dict) -> dict[str, Any]:
-        """Update a VM device."""
-        return await get_client().api.vm.device.update(vm, device_id, attributes)
+
+def register_writes() -> None:
+    """Register this domain's write tools."""
+    for register in _WRITE_REGISTRARS:
+        register()
 
 
-# Register all write tools
-_register_start_vm()
-_register_stop_vm()
-_register_restart_vm()
-_register_poweroff_vm()
-_register_suspend_vm()
-_register_resume_vm()
-_register_create_vm()
-_register_delete_vm()
-_register_update_vm()
-_register_clone_vm()
-_register_vm_device_create()
-_register_vm_device_delete()
-_register_vm_device_update()
+__all__ = [
+    "do_list_vms",
+    "get_vm",
+    "get_vm_available_memory",
+    "get_vm_console",
+    "get_vm_display_web_uri",
+    "get_vm_status",
+    "list_vm_bootloader_ovmf_choices",
+    "list_vm_cpu_model_choices",
+    "list_vm_devices",
+    "list_vm_guest_architecture_choices",
+    "list_vm_resolution_choices",
+    "list_vms",
+    "register_writes",
+]

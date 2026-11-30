@@ -1,0 +1,84 @@
+"""Tests for virtual machine tools."""
+
+from __future__ import annotations
+
+import pytest
+from mcp.server.mcpserver.exceptions import ToolError
+
+from tests.fakes import call_tool, make_client
+from truenas_mcp import runtime
+from truenas_mcp.helpers import vm
+
+
+def test_list_vms_returns_envelope() -> None:
+    client = make_client(rows={"vm": [{"name": "ubuntu"}]})
+
+    result = vm.do_list_vms(client, status="RUNNING")
+
+    assert result["items"] == [{"name": "ubuntu"}]
+    assert client.calls[0].args[0] == [["status", "=", "RUNNING"]]
+
+
+def test_get_vm_status() -> None:
+    client = make_client(responses={"vm.status": {"state": "RUNNING"}})
+    runtime.set_client(client)
+
+    call_tool("get_vm_status", {"name": "ubuntu"})
+
+    assert client.calls[0].path == "vm.status"
+
+
+def test_start_vm() -> None:
+    client = make_client()
+    runtime.set_client(client)
+
+    call_tool("start_vm", {"name": "ubuntu"})
+
+    assert client.calls[0].path == "vm.start"
+    assert client.calls[0].args == ("ubuntu",)
+
+
+def test_stop_vm_requires_confirmation() -> None:
+    client = make_client()
+    runtime.set_client(client)
+
+    with pytest.raises(ToolError):
+        call_tool("stop_vm", {"name": "ubuntu"})
+
+    assert client.calls == []
+
+
+def test_stop_vm_sends_options() -> None:
+    client = make_client()
+    runtime.set_client(client)
+
+    call_tool("stop_vm", {"name": "ubuntu", "force": True, "confirm": True})
+
+    assert client.calls[0].path == "vm.stop"
+    assert client.calls[0].args == ("ubuntu", {"force": True})
+
+
+def test_create_vm_builds_body() -> None:
+    client = make_client()
+    runtime.set_client(client)
+
+    call_tool("create_vm", {"name": "ubuntu", "vcpus": 4, "memory": 4096})
+
+    body = client.calls[0].args[0]
+    assert body["name"] == "ubuntu"
+    assert body["vcpus"] == 4
+    assert body["memory"] == 4096
+
+
+def test_delete_vm_requires_confirmation() -> None:
+    runtime.set_client(make_client())
+    with pytest.raises(ToolError) as caught:
+        call_tool("delete_vm", {"name": "ubuntu"})
+    assert "CONFIRMATION_REQUIRED" in str(caught.value)
+
+
+def test_vm_device_delete_requires_confirmation() -> None:
+    runtime.set_client(make_client())
+    with pytest.raises(ToolError) as caught:
+        call_tool("vm_device_delete", {"vm": "ubuntu", "device_id": 1})
+    assert "CONFIRMATION_REQUIRED" in str(caught.value)
