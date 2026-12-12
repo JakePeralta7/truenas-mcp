@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.14"
 license = { text = "MIT" }
 dependencies = [
-    "mcp>=2,<3",
+    "mcp>=2.3,<3",
     "pydantic>=2,<3",
     "pytruenas>=0.7",
     "websockets>=12",
