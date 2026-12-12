@@ -3,7 +3,7 @@ name = "truenas-mcp"
 version = "0.1.2"
 description = "MCP server (stdio) for the TrueNAS WebSocket JSON-RPC API: pools, VMs, apps, users, filesystems, disks, system, sharing, and more."
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 license = { text = "MIT" }
 dependencies = [
     "mcp>=2,<3",
@@ -54,7 +54,7 @@ reportUnknownMemberType = false
 
 [tool.ruff]
 line-length = 100
-target-version = "py312"
+target-version = "py314"
 
 [tool.ruff.lint]
 select = [

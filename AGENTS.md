@@ -4,6 +4,8 @@ Guidance for AI agents working on the truenas-mcp codebase.
 
 ## Commands
 
+- Python floor: `>=3.14` (CI tests 3.14 and 3.15; Docker uses digest-pinned
+  `python:3.15-slim`).
 - Install: `uv sync --group dev`
 - Edit loop: `uv run ruff check . && uv run ruff format --check . && uv run pyright`
 - Commit check: the above plus `uv run pytest -q`
