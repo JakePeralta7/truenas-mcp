@@ -7,7 +7,7 @@ Guidance for AI agents working on the truenas-mcp codebase.
 - Python floor: `>=3.14` (CI tests 3.14 and 3.15; Docker uses digest-pinned
   `python:3.15-slim`).
 - Install: `uv sync --group dev`
-- Edit loop: `uv run ruff check . && uv run ruff format --check . && uv run pyright`
+- Edit loop: `uv run ruff check . && uv run ruff format --check . && uv run mypy src`
 - Commit check: the above plus `uv run pytest -q`
 - Coverage: `uv run pytest -q --cov=truenas_mcp --cov-report=term-missing`
 - Run: `uv run python -m truenas_mcp` with `TRUENAS_URL` and `TRUENAS_API_KEY`

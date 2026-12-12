@@ -21,7 +21,7 @@ dev = [
     "pytest-asyncio>=0.23",
     "pytest-cov>=6",
     "respx>=0.23",
-    "pyright>=1.1",
+    "mypy>=2.4,<3",
     "ruff>=0.5",
 ]
 
@@ -48,9 +48,11 @@ show_missing = true
 skip_covered = true
 fail_under = 75
 
-[tool.pyright]
-reportMissingTypeStubs = false
-reportUnknownMemberType = false
+[tool.mypy]
+python_version = "3.14"
+check_untyped_defs = true
+warn_unused_ignores = true
+ignore_missing_imports = true
 
 [tool.ruff]
 line-length = 100

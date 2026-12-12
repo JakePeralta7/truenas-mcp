@@ -308,7 +308,7 @@ listings.
 uv sync --group dev
 uv run ruff check .
 uv run ruff format --check .
-uv run pyright
+uv run mypy src
 uv run pytest -q
 ```
 
