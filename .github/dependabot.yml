@@ -4,11 +4,27 @@ updates:
     directory: /
     schedule:
       interval: weekly
-  - package-ecosystem: github-actions
-    directory: /
-    schedule:
-      interval: weekly
+    group:
+      patterns:
+        - '*'
+      dependency-types:
+        - production
+        - development
+    commit-message:
+      prefix: 'ci'
+
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
+    group:
+      patterns:
+        - '*'
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    group:
+      patterns:
+        - '*'
