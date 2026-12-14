@@ -7,6 +7,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from tests.fakes import call_tool, make_client
 from truenas_mcp import runtime
+from truenas_mcp.helpers import filesystem
 
 
 def test_read_file_uses_download_and_decodes() -> None:
@@ -142,3 +143,48 @@ def test_delete_acl_template_requires_confirmation() -> None:
     with pytest.raises(ToolError) as caught:
         call_tool("delete_acl_template", {"name": "default"})
     assert "CONFIRMATION_REQUIRED" in str(caught.value)
+
+
+# --- Direct do_* layer: no MCP registration, no injected client ---
+
+
+def test_do_read_file_uses_download_and_decodes() -> None:
+    client = make_client()
+    client.download_data["filesystem.get"] = b"hello\n"
+    assert filesystem.do_read_file(client, "/mnt/tank/hello.txt") == "hello\n"
+    assert client.calls[0].kind == "download"
+    assert client.calls[0].path == "filesystem.get"
+
+
+def test_do_write_file_requires_confirmation_directly() -> None:
+    client = make_client()
+    with pytest.raises(runtime.TruenasMcpError) as caught:
+        filesystem.do_write_file(client, "/mnt/tank/a.txt", "x")
+    assert caught.value.code == "CONFIRMATION_REQUIRED"
+    assert client.calls == []
+
+
+def test_do_get_acl_template_resolves_the_numeric_id() -> None:
+    client = make_client(
+        rows={"filesystem.acltemplate": [{"id": 7, "name": "NFS4_OPEN"}]},
+        responses={"filesystem.acltemplate.get_instance": {"id": 7}},
+    )
+    assert filesystem.do_get_acl_template(client, "NFS4_OPEN") == {"id": 7}
+    assert client.calls[-1].path == "filesystem.acltemplate.get_instance"
+    assert client.calls[-1].args == (7,)
+
+
+def test_do_chown_requires_confirmation_directly() -> None:
+    client = make_client()
+    with pytest.raises(runtime.TruenasMcpError) as caught:
+        filesystem.do_chown(client, "/mnt/tank/a.txt", uid=1000)
+    assert caught.value.code == "CONFIRMATION_REQUIRED"
+    assert client.calls == []
+
+
+def test_do_set_permissions_sends_mode_and_recursion() -> None:
+    client = make_client()
+    filesystem.do_set_permissions(client, "/mnt/tank/a.txt", 0o640, confirm=True)
+    assert client.calls[0].path == "filesystem.setperm"
+    expected = ("/mnt/tank/a.txt", {"mode": 0o640, "recursive": False})
+    assert client.calls[0].args == expected

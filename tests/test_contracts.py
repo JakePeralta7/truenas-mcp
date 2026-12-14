@@ -334,3 +334,11 @@ def test_boot_check_with_env_example() -> None:
     assert settings.read_only is True
     assert settings.max_rows == 1000
     assert {tool.name for tool in _tools()} == EXPECTED_TOOLS
+
+
+def test_every_tool_has_a_do_layer_function() -> None:
+    from truenas_mcp.helpers import app, filesystem, pool, sharing, system, user, vm
+
+    modules = (app, filesystem, pool, sharing, system, user, vm)
+    do_names = {name for module in modules for name in vars(module) if name.startswith("do_")}
+    assert do_names == {f"do_{name}" for name in EXPECTED_TOOLS}

@@ -102,3 +102,53 @@ def test_list_groups_returns_envelope() -> None:
         "next_offset",
         "query_id",
     }
+
+
+# --- Direct do_* layer: no MCP registration, no injected client ---
+
+
+def test_do_get_user_returns_the_row() -> None:
+    client = make_client(rows={"user": [{"username": "root"}]})
+    assert user.do_get_user(client, "root") == {"username": "root"}
+    assert client.calls[0].args[0] == [["username", "=", "root"]]
+
+
+def test_do_get_next_uid_calls_the_middleware() -> None:
+    client = make_client(responses={"user.get_next_uid": 1005})
+    assert user.do_get_next_uid(client) == 1005
+    assert client.calls[0].path == "user.get_next_uid"
+
+
+def test_do_group_has_password_enabled_user_resolves_the_gid() -> None:
+    client = make_client(
+        rows={"group": [{"name": "wheel", "gid": 0}]},
+        responses={"group.has_password_enabled_user": True},
+    )
+    assert user.do_group_has_password_enabled_user(client, "wheel") is True
+    assert client.calls[-1].path == "group.has_password_enabled_user"
+    assert client.calls[-1].args == ([0],)
+
+
+def test_do_create_user_builds_the_body() -> None:
+    client = make_client()
+    user.do_create_user(client, "alice", "Alice", "pw", email="a@example.com")
+    body = client.calls[0].args[0]
+    assert client.calls[0].path == "user.create"
+    assert body["username"] == "alice"
+    assert body["shell"] == "/bin/sh"
+    assert body["email"] == "a@example.com"
+
+
+def test_do_delete_user_requires_confirmation_directly() -> None:
+    client = make_client()
+    with pytest.raises(runtime.TruenasMcpError) as caught:
+        user.do_delete_user(client, "alice")
+    assert caught.value.code == "CONFIRMATION_REQUIRED"
+    assert client.calls == []
+
+
+def test_do_set_user_password_sends_username_and_password() -> None:
+    client = make_client()
+    user.do_set_user_password(client, "alice", "new-pw", confirm=True)
+    assert client.calls[0].path == "user.set_password"
+    assert client.calls[0].args == ("alice", "new-pw")
