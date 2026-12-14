@@ -331,6 +331,6 @@ def test_boot_check_with_env_example() -> None:
     env = dict(re.findall(r"^([A-Z][A-Z0-9_]*)=(.*)$", ENV_EXAMPLE, re.MULTILINE))
     settings = server.load_settings(env)
     assert settings.url == "wss://nas.example.com/api/current"
-    assert settings.read_only is False
+    assert settings.read_only is True
     assert settings.max_rows == 1000
     assert {tool.name for tool in _tools()} == EXPECTED_TOOLS

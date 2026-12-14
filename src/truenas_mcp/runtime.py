@@ -73,7 +73,7 @@ correlation_id: ContextVar[str | None] = ContextVar("correlation_id", default=No
 
 # Set in ``server.main`` from settings; also consulted by ``client.call_write``
 # as defense in depth if a write helper is reached directly.
-READ_ONLY_MODE = False
+READ_ONLY_MODE = True
 
 _client: TruenasClientHandle | None = None
 
@@ -123,7 +123,7 @@ def ensure_writes_allowed() -> None:
     if READ_ONLY_MODE:
         raise TruenasMcpError(
             "READ_ONLY",
-            "write operations are disabled; unset TRUENAS_READ_ONLY to enable them",
+            "write operations are disabled; set TRUENAS_READ_ONLY=false to enable them",
         )
 
 

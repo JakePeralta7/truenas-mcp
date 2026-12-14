@@ -41,7 +41,7 @@ class Settings:
     max_rows: int
     job_timeout: float
     local: bool
-    read_only: bool = False
+    read_only: bool = True
 
 
 def env_bool(name: str, env: Mapping[str, str], default: bool) -> bool:
@@ -121,7 +121,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         max_rows=max_rows,
         job_timeout=job_timeout,
         local=local,
-        read_only=env_bool("TRUENAS_READ_ONLY", env, False),
+        read_only=env_bool("TRUENAS_READ_ONLY", env, True),
     )
 
 

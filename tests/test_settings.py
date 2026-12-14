@@ -36,7 +36,8 @@ def test_defaults() -> None:
     assert settings.timeout == 30.0
     assert settings.max_rows == 1000
     assert settings.job_timeout == 300.0
-    assert settings.read_only is False
+    assert settings.read_only is True
+    assert load_settings({**BASE, "TRUENAS_READ_ONLY": "false"}).read_only is False
 
 
 def test_url_trailing_slash_is_stripped() -> None:

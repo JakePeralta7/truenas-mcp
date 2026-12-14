@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import logging
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from truenas_mcp import runtime
 from truenas_mcp.runtime import TruenasMcpError
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_error_carries_code_and_is_a_tool_error() -> None:
@@ -144,6 +149,27 @@ def test_ensure_writes_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(TruenasMcpError) as caught:
         runtime.ensure_writes_allowed()
     assert caught.value.code == "READ_ONLY"
+
+
+def test_fresh_import_defaults_to_read_only_and_blocks_writes() -> None:
+    code = (
+        "from truenas_mcp import runtime\n"
+        "print(runtime.READ_ONLY_MODE)\n"
+        "try:\n"
+        "    runtime.ensure_writes_allowed()\n"
+        "except Exception as exc:\n"
+        "    print(getattr(exc, 'code', type(exc).__name__))\n"
+        "else:\n"
+        "    print('ALLOWED')\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", code],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.strip().splitlines() == ["True", "READ_ONLY"]
 
 
 def test_get_client_fails_closed() -> None:

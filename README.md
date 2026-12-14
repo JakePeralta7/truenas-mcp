@@ -32,7 +32,7 @@ dict their schema declares.
 | `TRUENAS_TIMEOUT` | no | `30` | Connect and per-call timeout, seconds |
 | `TRUENAS_JOB_TIMEOUT` | no | `300` | Maximum wait for a middleware job, seconds |
 | `TRUENAS_MAX_ROWS` | no | `1000` | Hard cap on rows returned by a list tool |
-| `TRUENAS_READ_ONLY` | no | `false` | Do not register any write tool |
+| `TRUENAS_READ_ONLY` | no | `true` | Do not register any write tool (default); set `false` for writes |
 | `TRUENAS_LOCAL` | no | `false` | Use the local middleware unix socket (no URL/key) |
 
 \*Either `TRUENAS_URL` + `TRUENAS_API_KEY`, or `TRUENAS_LOCAL=true`, is
