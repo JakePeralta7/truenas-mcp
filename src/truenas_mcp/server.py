@@ -9,6 +9,7 @@ is not read-only.
 from __future__ import annotations
 
 import logging
+import math
 import os
 import sys
 from collections.abc import Mapping
@@ -73,8 +74,8 @@ def _env_float(name: str, raw: str, *, default: float) -> float:
         value = float(raw)
     except ValueError:
         raise RuntimeError(f"Invalid {name}: {raw!r}") from None
-    if value <= 0:
-        raise RuntimeError(f"{name} must be positive: {value!r}")
+    if not math.isfinite(value) or value <= 0:
+        raise RuntimeError(f"{name} must be a finite positive number: {value!r}")
     return value
 
 

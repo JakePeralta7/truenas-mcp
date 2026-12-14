@@ -63,13 +63,13 @@ def test_invalid_boolean() -> None:
         load_settings({**BASE, "TRUENAS_READ_ONLY": "maybe"})
 
 
-@pytest.mark.parametrize("raw", ["0", "-1", "abc"])
+@pytest.mark.parametrize("raw", ["0", "-1", "abc", "inf", "-inf", "nan", "Infinity"])
 def test_invalid_timeout(raw: str) -> None:
     with pytest.raises(RuntimeError, match="TRUENAS_TIMEOUT"):
         load_settings({**BASE, "TRUENAS_TIMEOUT": raw})
 
 
-@pytest.mark.parametrize("raw", ["0", "-1", "abc"])
+@pytest.mark.parametrize("raw", ["0", "-1", "abc", "inf", "-inf", "nan", "Infinity"])
 def test_invalid_job_timeout(raw: str) -> None:
     with pytest.raises(RuntimeError, match="TRUENAS_JOB_TIMEOUT"):
         load_settings({**BASE, "TRUENAS_JOB_TIMEOUT": raw})
