@@ -68,13 +68,16 @@ def get_pool(name: PoolName) -> dict[str, Any]:
     return do_get_pool(runtime.get_client(), name)
 
 
+def do_get_pool_status(client: TruenasClientHandle, name: PoolName) -> dict[str, Any]:
+    pool_id = resolve_id(client, "pool", build_filters(name=name), f"Pool {name!r}")
+    return client.call("pool.get_instance", pool_id)
+
+
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
 def get_pool_status(name: PoolName) -> dict[str, Any]:
     """Get pool health and vdev topology."""
-    client = runtime.get_client()
-    pool_id = resolve_id(client, "pool", build_filters(name=name), f"Pool {name!r}")
-    return client.call("pool.get_instance", pool_id)
+    return do_get_pool_status(runtime.get_client(), name=name)
 
 
 # --- Datasets --------------------------------------------------------------
@@ -265,6 +268,24 @@ def get_scrub(pool: PoolName) -> dict[str, Any]:
 # --- Pool writes -----------------------------------------------------------
 
 
+def do_create_pool(
+    client: TruenasClientHandle,
+    name: PoolName,
+    topology: dict[str, Any],
+    encryption: bool = False,
+    encryption_options: dict[str, Any] | None = None,
+    wait: Wait = True,
+    confirm: Confirm = False,
+) -> WriteResult:
+    runtime.require_confirm(confirm, "create_pool")
+    body: dict[str, Any] = {"name": name, "topology": topology}
+    if encryption:
+        body["encryption"] = True
+        if encryption_options:
+            body["encryption_options"] = encryption_options
+    return job_call(client, "pool.create", body, wait=wait)
+
+
 def _register_create_pool() -> None:
     @runtime.mcp.tool(annotations=runtime.WRITE_DESTRUCTIVE)
     @runtime.truenas_errors
@@ -277,13 +298,22 @@ def _register_create_pool() -> None:
         confirm: Confirm = False,
     ) -> WriteResult:
         """Create a pool from a vdev topology (wipes the selected disks)."""
-        runtime.require_confirm(confirm, "create_pool")
-        body: dict[str, Any] = {"name": name, "topology": topology}
-        if encryption:
-            body["encryption"] = True
-            if encryption_options:
-                body["encryption_options"] = encryption_options
-        return job_call(runtime.get_client(), "pool.create", body, wait=wait)
+        return do_create_pool(
+            runtime.get_client(),
+            name=name,
+            topology=topology,
+            encryption=encryption,
+            encryption_options=encryption_options,
+            wait=wait,
+            confirm=confirm,
+        )
+
+
+def do_delete_pool(
+    client: TruenasClientHandle, name: PoolName, wait: Wait = True, confirm: Confirm = False
+) -> WriteResult:
+    runtime.require_confirm(confirm, "delete_pool")
+    return job_call(client, "pool.delete", name, wait=wait)
 
 
 def _register_delete_pool() -> None:
@@ -291,8 +321,22 @@ def _register_delete_pool() -> None:
     @runtime.truenas_errors
     def delete_pool(name: PoolName, wait: Wait = True, confirm: Confirm = False) -> WriteResult:
         """Destroy a storage pool."""
-        runtime.require_confirm(confirm, "delete_pool")
-        return job_call(runtime.get_client(), "pool.delete", name, wait=wait)
+        return do_delete_pool(runtime.get_client(), name=name, wait=wait, confirm=confirm)
+
+
+def do_import_pool(
+    client: TruenasClientHandle,
+    name: PoolName,
+    guid: str | None = None,
+    devices: list[str] | None = None,
+    wait: Wait = True,
+) -> WriteResult:
+    body: dict[str, Any] = {"name": name}
+    if guid:
+        body["guid"] = guid
+    if devices:
+        body["devices"] = devices
+    return job_call(client, "pool.import_pool", body, wait=wait)
 
 
 def _register_import_pool() -> None:
@@ -305,12 +349,26 @@ def _register_import_pool() -> None:
         wait: Wait = True,
     ) -> WriteResult:
         """Import an existing pool."""
-        body: dict[str, Any] = {"name": name}
-        if guid:
-            body["guid"] = guid
-        if devices:
-            body["devices"] = devices
-        return job_call(runtime.get_client(), "pool.import_pool", body, wait=wait)
+        return do_import_pool(
+            runtime.get_client(), name=name, guid=guid, devices=devices, wait=wait
+        )
+
+
+def do_export_pool(
+    client: TruenasClientHandle,
+    name: PoolName,
+    cascade: bool = False,
+    wait: Wait = True,
+    confirm: Confirm = False,
+) -> WriteResult:
+    runtime.require_confirm(confirm, "export_pool")
+    return job_call(
+        client,
+        "pool.export",
+        name,
+        {"cascade": cascade},
+        wait=wait,
+    )
 
 
 def _register_export_pool() -> None:
@@ -323,14 +381,18 @@ def _register_export_pool() -> None:
         confirm: Confirm = False,
     ) -> WriteResult:
         """Export a pool, optionally cascading to busy datasets."""
-        runtime.require_confirm(confirm, "export_pool")
-        return job_call(
-            runtime.get_client(),
-            "pool.export",
-            name,
-            {"cascade": cascade},
-            wait=wait,
+        return do_export_pool(
+            runtime.get_client(), name=name, cascade=cascade, wait=wait, confirm=confirm
         )
+
+
+def do_run_pool_scrub(
+    client: TruenasClientHandle, pool: PoolName, threshold: int | None = None, wait: Wait = False
+) -> WriteResult:
+    args: list[Any] = [pool]
+    if threshold is not None:
+        args.append(threshold)
+    return job_call(client, "pool.scrub.run", *args, wait=wait)
 
 
 def _register_run_pool_scrub() -> None:
@@ -340,13 +402,26 @@ def _register_run_pool_scrub() -> None:
         pool: PoolName, threshold: int | None = None, wait: Wait = False
     ) -> WriteResult:
         """Start a scrub on a pool."""
-        args: list[Any] = [pool]
-        if threshold is not None:
-            args.append(threshold)
-        return job_call(runtime.get_client(), "pool.scrub.run", *args, wait=wait)
+        return do_run_pool_scrub(runtime.get_client(), pool=pool, threshold=threshold, wait=wait)
 
 
 # --- Dataset writes --------------------------------------------------------
+
+
+def do_create_dataset(
+    client: TruenasClientHandle,
+    name: DatasetName,
+    type: str = "FILESYSTEM",
+    volsize: str | None = None,
+    properties: Properties | None = None,
+    wait: Wait = True,
+) -> WriteResult:
+    body: dict[str, Any] = {"name": name, "type": type}
+    if type.upper() == "VOLUME" and volsize:
+        body["volsize"] = volsize
+    if properties:
+        body["properties"] = properties
+    return job_call(client, "pool.dataset.create", body, wait=wait)
 
 
 def _register_create_dataset() -> None:
@@ -360,12 +435,32 @@ def _register_create_dataset() -> None:
         wait: Wait = True,
     ) -> WriteResult:
         """Create a dataset; properties accepts any ZFS user property."""
-        body: dict[str, Any] = {"name": name, "type": type}
-        if type.upper() == "VOLUME" and volsize:
-            body["volsize"] = volsize
-        if properties:
-            body["properties"] = properties
-        return job_call(runtime.get_client(), "pool.dataset.create", body, wait=wait)
+        return do_create_dataset(
+            runtime.get_client(),
+            name=name,
+            type=type,
+            volsize=volsize,
+            properties=properties,
+            wait=wait,
+        )
+
+
+def do_delete_dataset(
+    client: TruenasClientHandle,
+    name: DatasetName,
+    force: bool = False,
+    recursive: bool = False,
+    wait: Wait = True,
+    confirm: Confirm = False,
+) -> WriteResult:
+    runtime.require_confirm(confirm, "delete_dataset")
+    return job_call(
+        client,
+        "pool.dataset.delete",
+        name,
+        {"force": force, "recursive": recursive},
+        wait=wait,
+    )
 
 
 def _register_delete_dataset() -> None:
@@ -379,14 +474,29 @@ def _register_delete_dataset() -> None:
         confirm: Confirm = False,
     ) -> WriteResult:
         """Delete a dataset."""
-        runtime.require_confirm(confirm, "delete_dataset")
-        return job_call(
+        return do_delete_dataset(
             runtime.get_client(),
-            "pool.dataset.delete",
-            name,
-            {"force": force, "recursive": recursive},
+            name=name,
+            force=force,
+            recursive=recursive,
             wait=wait,
+            confirm=confirm,
         )
+
+
+def do_update_dataset(
+    client: TruenasClientHandle,
+    name: DatasetName,
+    properties: Properties,
+    wait: Wait = True,
+) -> WriteResult:
+    return job_call(
+        client,
+        "pool.dataset.update",
+        name,
+        properties,
+        wait=wait,
+    )
 
 
 def _register_update_dataset() -> None:
@@ -398,16 +508,31 @@ def _register_update_dataset() -> None:
         wait: Wait = True,
     ) -> WriteResult:
         """Update dataset properties."""
-        return job_call(
-            runtime.get_client(),
-            "pool.dataset.update",
-            name,
-            properties,
-            wait=wait,
-        )
+        return do_update_dataset(runtime.get_client(), name=name, properties=properties, wait=wait)
 
 
 # --- Snapshot writes -------------------------------------------------------
+
+
+def do_create_snapshot(
+    client: TruenasClientHandle,
+    dataset: DatasetName,
+    name: Name,
+    recursive: bool = False,
+    exclude: list[str] | None = None,
+    vmware_sync: bool = False,
+    wait: Wait = True,
+) -> WriteResult:
+    body: dict[str, Any] = {
+        "dataset": dataset,
+        "name": name,
+        "recursive": recursive,
+    }
+    if exclude:
+        body["exclude"] = exclude
+    if vmware_sync:
+        body["vmware_sync"] = vmware_sync
+    return job_call(client, "pool.dataset.create_snapshot", body, wait=wait)
 
 
 def _register_create_snapshot() -> None:
@@ -422,16 +547,32 @@ def _register_create_snapshot() -> None:
         wait: Wait = True,
     ) -> WriteResult:
         """Create a ZFS snapshot."""
-        body: dict[str, Any] = {
-            "dataset": dataset,
-            "name": name,
-            "recursive": recursive,
-        }
-        if exclude:
-            body["exclude"] = exclude
-        if vmware_sync:
-            body["vmware_sync"] = vmware_sync
-        return job_call(runtime.get_client(), "pool.dataset.create_snapshot", body, wait=wait)
+        return do_create_snapshot(
+            runtime.get_client(),
+            dataset=dataset,
+            name=name,
+            recursive=recursive,
+            exclude=exclude,
+            vmware_sync=vmware_sync,
+            wait=wait,
+        )
+
+
+def do_delete_snapshot(
+    client: TruenasClientHandle,
+    name: SnapshotName,
+    force: bool = False,
+    wait: Wait = True,
+    confirm: Confirm = False,
+) -> WriteResult:
+    runtime.require_confirm(confirm, "delete_snapshot")
+    return job_call(
+        client,
+        "pool.dataset.delete_snapshot",
+        name,
+        {"force": force},
+        wait=wait,
+    )
 
 
 def _register_delete_snapshot() -> None:
@@ -444,14 +585,16 @@ def _register_delete_snapshot() -> None:
         confirm: Confirm = False,
     ) -> WriteResult:
         """Delete a ZFS snapshot."""
-        runtime.require_confirm(confirm, "delete_snapshot")
-        return job_call(
-            runtime.get_client(),
-            "pool.dataset.delete_snapshot",
-            name,
-            {"force": force},
-            wait=wait,
+        return do_delete_snapshot(
+            runtime.get_client(), name=name, force=force, wait=wait, confirm=confirm
         )
+
+
+def do_rollback_snapshot(
+    client: TruenasClientHandle, name: SnapshotName, wait: Wait = True, confirm: Confirm = False
+) -> WriteResult:
+    runtime.require_confirm(confirm, "rollback_snapshot")
+    return job_call(client, "pool.dataset.rollback", name, wait=wait)
 
 
 def _register_rollback_snapshot() -> None:
@@ -461,8 +604,36 @@ def _register_rollback_snapshot() -> None:
         name: SnapshotName, wait: Wait = True, confirm: Confirm = False
     ) -> WriteResult:
         """Roll a dataset back to one of its snapshots (discards newer data)."""
-        runtime.require_confirm(confirm, "rollback_snapshot")
-        return job_call(runtime.get_client(), "pool.dataset.rollback", name, wait=wait)
+        return do_rollback_snapshot(runtime.get_client(), name=name, wait=wait, confirm=confirm)
+
+
+def do_create_snapshot_task(
+    client: TruenasClientHandle,
+    dataset: DatasetName,
+    recursive: bool = True,
+    exclude: list[str] | None = None,
+    schedule: dict[str, Any] | None = None,
+    naming_schema: str | None = None,
+    lifetime: str | None = None,
+    enabled: bool = True,
+    vmware_sync: bool = False,
+    wait: Wait = True,
+) -> WriteResult:
+    body: dict[str, Any] = {
+        "dataset": dataset,
+        "recursive": recursive,
+        "enabled": enabled,
+        "vmware_sync": vmware_sync,
+    }
+    if exclude:
+        body["exclude"] = exclude
+    if schedule:
+        body["schedule"] = schedule
+    if naming_schema:
+        body["naming_schema"] = naming_schema
+    if lifetime:
+        body["lifetime"] = lifetime
+    return job_call(client, "pool.snapshottask.create", body, wait=wait)
 
 
 def _register_create_snapshot_task() -> None:
@@ -480,21 +651,25 @@ def _register_create_snapshot_task() -> None:
         wait: Wait = True,
     ) -> WriteResult:
         """Create a periodic snapshot task."""
-        body: dict[str, Any] = {
-            "dataset": dataset,
-            "recursive": recursive,
-            "enabled": enabled,
-            "vmware_sync": vmware_sync,
-        }
-        if exclude:
-            body["exclude"] = exclude
-        if schedule:
-            body["schedule"] = schedule
-        if naming_schema:
-            body["naming_schema"] = naming_schema
-        if lifetime:
-            body["lifetime"] = lifetime
-        return job_call(runtime.get_client(), "pool.snapshottask.create", body, wait=wait)
+        return do_create_snapshot_task(
+            runtime.get_client(),
+            dataset=dataset,
+            recursive=recursive,
+            exclude=exclude,
+            schedule=schedule,
+            naming_schema=naming_schema,
+            lifetime=lifetime,
+            enabled=enabled,
+            vmware_sync=vmware_sync,
+            wait=wait,
+        )
+
+
+def do_delete_snapshot_task(
+    client: TruenasClientHandle, id: Id, wait: Wait = True, confirm: Confirm = False
+) -> WriteResult:
+    runtime.require_confirm(confirm, "delete_snapshot_task")
+    return job_call(client, "pool.snapshottask.delete", id, wait=wait)
 
 
 def _register_delete_snapshot_task() -> None:
@@ -502,8 +677,25 @@ def _register_delete_snapshot_task() -> None:
     @runtime.truenas_errors
     def delete_snapshot_task(id: Id, wait: Wait = True, confirm: Confirm = False) -> WriteResult:
         """Delete a periodic snapshot task."""
-        runtime.require_confirm(confirm, "delete_snapshot_task")
-        return job_call(runtime.get_client(), "pool.snapshottask.delete", id, wait=wait)
+        return do_delete_snapshot_task(runtime.get_client(), id=id, wait=wait, confirm=confirm)
+
+
+def do_create_scrub(
+    client: TruenasClientHandle,
+    pool: PoolName,
+    threshold: int = 35,
+    schedule: dict[str, Any] | None = None,
+    enabled: bool = True,
+    wait: Wait = True,
+) -> WriteResult:
+    body: dict[str, Any] = {
+        "pool": pool,
+        "threshold": threshold,
+        "enabled": enabled,
+    }
+    if schedule:
+        body["schedule"] = schedule
+    return job_call(client, "pool.scrub.create", body, wait=wait)
 
 
 def _register_create_scrub() -> None:
@@ -517,14 +709,14 @@ def _register_create_scrub() -> None:
         wait: Wait = True,
     ) -> WriteResult:
         """Create a scheduled scrub task."""
-        body: dict[str, Any] = {
-            "pool": pool,
-            "threshold": threshold,
-            "enabled": enabled,
-        }
-        if schedule:
-            body["schedule"] = schedule
-        return job_call(runtime.get_client(), "pool.scrub.create", body, wait=wait)
+        return do_create_scrub(
+            runtime.get_client(),
+            pool=pool,
+            threshold=threshold,
+            schedule=schedule,
+            enabled=enabled,
+            wait=wait,
+        )
 
 
 _WRITE_REGISTRARS = (
@@ -552,13 +744,28 @@ def register_writes() -> None:
 
 
 __all__ = [
+    "do_create_dataset",
+    "do_create_pool",
+    "do_create_scrub",
+    "do_create_snapshot",
+    "do_create_snapshot_task",
+    "do_delete_dataset",
+    "do_delete_pool",
+    "do_delete_snapshot",
+    "do_delete_snapshot_task",
+    "do_export_pool",
     "do_get_dataset",
     "do_get_pool",
+    "do_get_pool_status",
     "do_get_scrub",
+    "do_import_pool",
     "do_list_datasets",
     "do_list_pools",
-    "do_list_snapshots",
     "do_list_snapshot_tasks",
+    "do_list_snapshots",
+    "do_rollback_snapshot",
+    "do_run_pool_scrub",
+    "do_update_dataset",
     "get_dataset",
     "get_pool",
     "get_pool_status",
