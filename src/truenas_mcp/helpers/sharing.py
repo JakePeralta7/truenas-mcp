@@ -53,12 +53,9 @@ def list_smb_shares(
     )
 
 
-@runtime.mcp.tool(annotations=runtime.READ_ONLY)
-@runtime.truenas_errors
-def get_smb_share(name: ShareName) -> dict[str, Any]:
-    """Get one SMB share by name."""
+def do_get_smb_share(client: TruenasClientHandle, name: ShareName) -> dict[str, Any]:
     return one(
-        runtime.get_client(),
+        client,
         "sharing.smb",
         build_filters(name=name),
         f"SMB share {name!r}",
@@ -67,40 +64,105 @@ def get_smb_share(name: ShareName) -> dict[str, Any]:
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
+def get_smb_share(name: ShareName) -> dict[str, Any]:
+    """Get one SMB share by name."""
+    return do_get_smb_share(runtime.get_client(), name=name)
+
+
+def do_get_smb_config(client: TruenasClientHandle) -> dict[str, Any]:
+    return client.call("smb.config")
+
+
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
 def get_smb_config() -> dict[str, Any]:
     """Get global SMB configuration."""
-    return runtime.get_client().call("smb.config")
+    return do_get_smb_config(runtime.get_client())
+
+
+def do_list_smb_bindip_choices(client: TruenasClientHandle) -> dict[str, str]:
+    return client.call("smb.bindip_choices")
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
 def list_smb_bindip_choices() -> dict[str, str]:
     """List bind-IP choices for SMB."""
-    return runtime.get_client().call("smb.bindip_choices")
+    return do_list_smb_bindip_choices(runtime.get_client())
+
+
+def do_list_smb_unixcharset_choices(client: TruenasClientHandle) -> dict[str, str]:
+    return client.call("smb.unixcharset_choices")
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
 def list_smb_unixcharset_choices() -> dict[str, str]:
     """List Unix charset choices for SMB."""
-    return runtime.get_client().call("smb.unixcharset_choices")
+    return do_list_smb_unixcharset_choices(runtime.get_client())
+
+
+def do_get_smb_presets(client: TruenasClientHandle) -> dict[str, Any]:
+    return client.call("sharing.smb.presets")
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
 def get_smb_presets() -> dict[str, Any]:
     """Get SMB share presets."""
-    return runtime.get_client().call("sharing.smb.presets")
+    return do_get_smb_presets(runtime.get_client())
+
+
+def do_get_smb_acl(client: TruenasClientHandle, share_name: ShareName) -> dict[str, Any]:
+    return client.call("sharing.smb.getacl", {"share_name": share_name})
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
 def get_smb_acl(share_name: ShareName) -> dict[str, Any]:
     """Get the SMB share ACL for a share."""
-    return runtime.get_client().call("sharing.smb.getacl", {"share_name": share_name})
+    return do_get_smb_acl(runtime.get_client(), share_name=share_name)
 
 
 # --- SMB writes ------------------------------------------------------------
+
+
+def do_create_smb_share(
+    client: TruenasClientHandle,
+    name: ShareName,
+    path: Path,
+    comment: str | None = None,
+    browseable: bool = True,
+    read_only: bool = False,
+    guest_ok: bool = False,
+    hosts_allow: str | None = None,
+    hosts_deny: str | None = None,
+    acl: bool = True,
+    home: bool = False,
+    abe: bool = False,
+    shadow_copy: bool = False,
+    recyclebin: bool = False,
+    wait: Wait = True,
+) -> WriteResult:
+    body: dict[str, Any] = {
+        "name": name,
+        "path": path,
+        "browseable": browseable,
+        "read_only": read_only,
+        "guest_ok": guest_ok,
+        "acl": acl,
+        "home": home,
+        "abe": abe,
+        "shadow_copy": shadow_copy,
+        "recyclebin": recyclebin,
+    }
+    if comment:
+        body["comment"] = comment
+    if hosts_allow:
+        body["hosts_allow"] = hosts_allow
+    if hosts_deny:
+        body["hosts_deny"] = hosts_deny
+    return job_call(client, "sharing.smb.create", body, wait=wait)
 
 
 def _register_create_smb_share() -> None:
@@ -123,25 +185,35 @@ def _register_create_smb_share() -> None:
         wait: Wait = True,
     ) -> WriteResult:
         """Create an SMB share."""
-        body: dict[str, Any] = {
-            "name": name,
-            "path": path,
-            "browseable": browseable,
-            "read_only": read_only,
-            "guest_ok": guest_ok,
-            "acl": acl,
-            "home": home,
-            "abe": abe,
-            "shadow_copy": shadow_copy,
-            "recyclebin": recyclebin,
-        }
-        if comment:
-            body["comment"] = comment
-        if hosts_allow:
-            body["hosts_allow"] = hosts_allow
-        if hosts_deny:
-            body["hosts_deny"] = hosts_deny
-        return job_call(runtime.get_client(), "sharing.smb.create", body, wait=wait)
+        return do_create_smb_share(
+            runtime.get_client(),
+            name=name,
+            path=path,
+            comment=comment,
+            browseable=browseable,
+            read_only=read_only,
+            guest_ok=guest_ok,
+            hosts_allow=hosts_allow,
+            hosts_deny=hosts_deny,
+            acl=acl,
+            home=home,
+            abe=abe,
+            shadow_copy=shadow_copy,
+            recyclebin=recyclebin,
+            wait=wait,
+        )
+
+
+def do_update_smb_share(
+    client: TruenasClientHandle, name: ShareName, properties: Properties, wait: Wait = True
+) -> WriteResult:
+    return job_call(
+        client,
+        "sharing.smb.update",
+        name,
+        properties,
+        wait=wait,
+    )
 
 
 def _register_update_smb_share() -> None:
@@ -149,13 +221,16 @@ def _register_update_smb_share() -> None:
     @runtime.truenas_errors
     def update_smb_share(name: ShareName, properties: Properties, wait: Wait = True) -> WriteResult:
         """Update an SMB share."""
-        return job_call(
-            runtime.get_client(),
-            "sharing.smb.update",
-            name,
-            properties,
-            wait=wait,
+        return do_update_smb_share(
+            runtime.get_client(), name=name, properties=properties, wait=wait
         )
+
+
+def do_delete_smb_share(
+    client: TruenasClientHandle, name: ShareName, wait: Wait = True, confirm: Confirm = False
+) -> WriteResult:
+    runtime.require_confirm(confirm, "delete_smb_share")
+    return job_call(client, "sharing.smb.delete", name, wait=wait)
 
 
 def _register_delete_smb_share() -> None:
@@ -165,8 +240,24 @@ def _register_delete_smb_share() -> None:
         name: ShareName, wait: Wait = True, confirm: Confirm = False
     ) -> WriteResult:
         """Delete an SMB share."""
-        runtime.require_confirm(confirm, "delete_smb_share")
-        return job_call(runtime.get_client(), "sharing.smb.delete", name, wait=wait)
+        return do_delete_smb_share(runtime.get_client(), name=name, wait=wait, confirm=confirm)
+
+
+def do_set_smb_acl(
+    client: TruenasClientHandle,
+    path: Path,
+    acl: list[dict[str, Any]],
+    wait: Wait = True,
+    confirm: Confirm = False,
+) -> WriteResult:
+    runtime.require_confirm(confirm, "set_smb_acl")
+    return job_call(
+        client,
+        "sharing.smb.setacl",
+        path,
+        {"acl": acl},
+        wait=wait,
+    )
 
 
 def _register_set_smb_acl() -> None:
@@ -179,14 +270,11 @@ def _register_set_smb_acl() -> None:
         confirm: Confirm = False,
     ) -> WriteResult:
         """Replace the SMB ACL for a path."""
-        runtime.require_confirm(confirm, "set_smb_acl")
-        return job_call(
-            runtime.get_client(),
-            "sharing.smb.setacl",
-            path,
-            {"acl": acl},
-            wait=wait,
-        )
+        return do_set_smb_acl(runtime.get_client(), path=path, acl=acl, wait=wait, confirm=confirm)
+
+
+def do_update_smb_config(client: TruenasClientHandle, properties: Properties) -> WriteResult:
+    return job_call(client, "smb.update", properties, wait=True)
 
 
 def _register_update_smb_config() -> None:
@@ -194,7 +282,7 @@ def _register_update_smb_config() -> None:
     @runtime.truenas_errors
     def update_smb_config(properties: Properties) -> WriteResult:
         """Update global SMB configuration."""
-        return job_call(runtime.get_client(), "smb.update", properties, wait=True)
+        return do_update_smb_config(runtime.get_client(), properties=properties)
 
 
 # --- NFS reads -------------------------------------------------------------
@@ -238,12 +326,9 @@ def list_nfs_shares(
     )
 
 
-@runtime.mcp.tool(annotations=runtime.READ_ONLY)
-@runtime.truenas_errors
-def get_nfs_share(id: Id) -> dict[str, Any]:
-    """Get one NFS share by id."""
+def do_get_nfs_share(client: TruenasClientHandle, id: Id) -> dict[str, Any]:
     return one(
-        runtime.get_client(),
+        client,
         "sharing.nfs",
         build_filters(id=id),
         f"NFS share {id}",
@@ -252,19 +337,75 @@ def get_nfs_share(id: Id) -> dict[str, Any]:
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
+def get_nfs_share(id: Id) -> dict[str, Any]:
+    """Get one NFS share by id."""
+    return do_get_nfs_share(runtime.get_client(), id=id)
+
+
+def do_list_nfs_bindip_choices(client: TruenasClientHandle) -> dict[str, str]:
+    return client.call("nfs.bindip_choices")
+
+
+@runtime.mcp.tool(annotations=runtime.READ_ONLY)
+@runtime.truenas_errors
 def list_nfs_bindip_choices() -> dict[str, str]:
     """List bind-IP choices for NFS."""
-    return runtime.get_client().call("nfs.bindip_choices")
+    return do_list_nfs_bindip_choices(runtime.get_client())
+
+
+def do_get_nfs_config(client: TruenasClientHandle) -> dict[str, Any]:
+    return client.call("nfs.config")
 
 
 @runtime.mcp.tool(annotations=runtime.READ_ONLY)
 @runtime.truenas_errors
 def get_nfs_config() -> dict[str, Any]:
     """Get global NFS configuration."""
-    return runtime.get_client().call("nfs.config")
+    return do_get_nfs_config(runtime.get_client())
 
 
 # --- NFS writes ------------------------------------------------------------
+
+
+def do_create_nfs_share(
+    client: TruenasClientHandle,
+    paths: list[str],
+    networks: list[str],
+    comment: str | None = None,
+    ro: bool = False,
+    maproot_user: str | None = None,
+    maproot_group: str | None = None,
+    mapall_user: str | None = None,
+    mapall_group: str | None = None,
+    security: list[str] | None = None,
+    alldirs: bool = False,
+    quiet: bool = False,
+    wait: Wait = True,
+) -> WriteResult:
+    if not networks:
+        raise runtime.TruenasMcpError(
+            "INVALID_INPUT",
+            "networks: pass at least one CIDR, e.g. ['192.168.1.0/24']",
+        )
+    body: dict[str, Any] = {
+        "paths": paths,
+        "networks": networks,
+        "ro": ro,
+        "security": security or ["sys"],
+        "alldirs": alldirs,
+        "quiet": quiet,
+    }
+    if comment:
+        body["comment"] = comment
+    if maproot_user:
+        body["maproot_user"] = maproot_user
+    if maproot_group:
+        body["maproot_group"] = maproot_group
+    if mapall_user:
+        body["mapall_user"] = mapall_user
+    if mapall_group:
+        body["mapall_group"] = mapall_group
+    return job_call(client, "sharing.nfs.create", body, wait=wait)
 
 
 def _register_create_nfs_share() -> None:
@@ -285,30 +426,33 @@ def _register_create_nfs_share() -> None:
         wait: Wait = True,
     ) -> WriteResult:
         """Create an NFS share for explicit paths and allowed networks."""
-        if not networks:
-            raise runtime.TruenasMcpError(
-                "INVALID_INPUT",
-                "networks: pass at least one CIDR, e.g. ['192.168.1.0/24']",
-            )
-        body: dict[str, Any] = {
-            "paths": paths,
-            "networks": networks,
-            "ro": ro,
-            "security": security or ["sys"],
-            "alldirs": alldirs,
-            "quiet": quiet,
-        }
-        if comment:
-            body["comment"] = comment
-        if maproot_user:
-            body["maproot_user"] = maproot_user
-        if maproot_group:
-            body["maproot_group"] = maproot_group
-        if mapall_user:
-            body["mapall_user"] = mapall_user
-        if mapall_group:
-            body["mapall_group"] = mapall_group
-        return job_call(runtime.get_client(), "sharing.nfs.create", body, wait=wait)
+        return do_create_nfs_share(
+            runtime.get_client(),
+            paths=paths,
+            networks=networks,
+            comment=comment,
+            ro=ro,
+            maproot_user=maproot_user,
+            maproot_group=maproot_group,
+            mapall_user=mapall_user,
+            mapall_group=mapall_group,
+            security=security,
+            alldirs=alldirs,
+            quiet=quiet,
+            wait=wait,
+        )
+
+
+def do_update_nfs_share(
+    client: TruenasClientHandle, id: Id, properties: Properties, wait: Wait = True
+) -> WriteResult:
+    return job_call(
+        client,
+        "sharing.nfs.update",
+        id,
+        properties,
+        wait=wait,
+    )
 
 
 def _register_update_nfs_share() -> None:
@@ -316,13 +460,14 @@ def _register_update_nfs_share() -> None:
     @runtime.truenas_errors
     def update_nfs_share(id: Id, properties: Properties, wait: Wait = True) -> WriteResult:
         """Update an NFS share."""
-        return job_call(
-            runtime.get_client(),
-            "sharing.nfs.update",
-            id,
-            properties,
-            wait=wait,
-        )
+        return do_update_nfs_share(runtime.get_client(), id=id, properties=properties, wait=wait)
+
+
+def do_delete_nfs_share(
+    client: TruenasClientHandle, id: Id, wait: Wait = True, confirm: Confirm = False
+) -> WriteResult:
+    runtime.require_confirm(confirm, "delete_nfs_share")
+    return job_call(client, "sharing.nfs.delete", id, wait=wait)
 
 
 def _register_delete_nfs_share() -> None:
@@ -330,8 +475,11 @@ def _register_delete_nfs_share() -> None:
     @runtime.truenas_errors
     def delete_nfs_share(id: Id, wait: Wait = True, confirm: Confirm = False) -> WriteResult:
         """Delete an NFS share."""
-        runtime.require_confirm(confirm, "delete_nfs_share")
-        return job_call(runtime.get_client(), "sharing.nfs.delete", id, wait=wait)
+        return do_delete_nfs_share(runtime.get_client(), id=id, wait=wait, confirm=confirm)
+
+
+def do_update_nfs_config(client: TruenasClientHandle, properties: Properties) -> WriteResult:
+    return job_call(client, "nfs.update", properties, wait=True)
 
 
 def _register_update_nfs_config() -> None:
@@ -339,7 +487,7 @@ def _register_update_nfs_config() -> None:
     @runtime.truenas_errors
     def update_nfs_config(properties: Properties) -> WriteResult:
         """Update global NFS configuration."""
-        return job_call(runtime.get_client(), "nfs.update", properties, wait=True)
+        return do_update_nfs_config(runtime.get_client(), properties=properties)
 
 
 _WRITE_REGISTRARS = (
@@ -362,8 +510,26 @@ def register_writes() -> None:
 
 
 __all__ = [
+    "do_create_nfs_share",
+    "do_create_smb_share",
+    "do_delete_nfs_share",
+    "do_delete_smb_share",
+    "do_get_nfs_config",
+    "do_get_nfs_share",
+    "do_get_smb_acl",
+    "do_get_smb_config",
+    "do_get_smb_presets",
+    "do_get_smb_share",
+    "do_list_nfs_bindip_choices",
     "do_list_nfs_shares",
+    "do_list_smb_bindip_choices",
     "do_list_smb_shares",
+    "do_list_smb_unixcharset_choices",
+    "do_set_smb_acl",
+    "do_update_nfs_config",
+    "do_update_nfs_share",
+    "do_update_smb_config",
+    "do_update_smb_share",
     "get_nfs_config",
     "get_nfs_share",
     "get_smb_acl",
