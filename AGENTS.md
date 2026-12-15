@@ -2,6 +2,10 @@
 
 Guidance for AI agents working on the truenas-mcp codebase.
 
+## Purpose
+
+An MCP server (stdio) for the TrueNAS middleware JSON-RPC API: pools, VMs, apps, users, filesystems, disks, system, sharing, and more. See `README.md`.
+
 ## Commands
 
 - Python floor: `>=3.14` (CI tests 3.14 and 3.15; Docker uses digest-pinned
