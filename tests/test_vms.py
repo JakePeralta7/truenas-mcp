@@ -98,6 +98,7 @@ def test_create_vm_builds_body() -> None:
     call_tool("create_vm", {"name": "ubuntu", "vcpus": 4, "memory": 4096})
 
     body = client.calls[0].args[0]
+    assert client.calls[0].path == "vm.create"
     assert body["name"] == "ubuntu"
     assert body["vcpus"] == 4
     assert body["memory"] == 4096

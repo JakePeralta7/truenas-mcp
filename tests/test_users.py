@@ -47,6 +47,7 @@ def test_create_user_builds_body() -> None:
     )
 
     body = client.calls[0].args[0]
+    assert client.calls[0].path == "user.create"
     assert body["username"] == "alice"
     assert body["password"] == "s3cret"
     assert body["shell"] == "/bin/sh"
