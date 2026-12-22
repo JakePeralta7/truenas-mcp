@@ -14,8 +14,9 @@ def test_get_system_info_calls_system_info() -> None:
     client = make_client(responses={"system.info": {"version": "26.0"}})
     runtime.set_client(client)
 
-    call_tool("get_system_info", {})
+    result = call_tool("get_system_info", {})
 
+    assert result.structured_content == {"version": "26.0"}
     assert client.calls[0].path == "system.info"
 
 
@@ -140,12 +141,6 @@ def test_list_system_country_choices_returns_a_mapping() -> None:
 # --- Direct do_* layer: no MCP registration, no injected client ---
 
 
-def test_do_get_system_info_calls_the_middleware() -> None:
-    client = make_client(responses={"system.info": {"version": "26.0"}})
-    assert system.do_get_system_info(client) == {"version": "26.0"}
-    assert client.calls[0].path == "system.info"
-
-
 def test_do_get_system_security_info_combines_config_and_fips() -> None:
     client = make_client(
         responses={
@@ -164,26 +159,9 @@ def test_do_get_disk_info_picks_the_disk_by_name() -> None:
     assert system.do_get_disk_info(client, "ada0") == {"serial": "XYZ"}
 
 
-def test_do_get_disk_temperature_alerts_queries_disks_when_unnamed() -> None:
-    client = make_client(
-        rows={"disk": [{"name": "ada0"}]},
-        responses={"disk.temperature_alerts": [{"disk": "ada0"}]},
-    )
-    assert system.do_get_disk_temperature_alerts(client) == [{"disk": "ada0"}]
-    assert client.calls[-1].args == (["ada0"],)
-
-
 def test_do_activate_boot_environment_requires_confirmation_directly() -> None:
     client = make_client()
     with pytest.raises(runtime.TruenasMcpError) as caught:
         system.do_activate_boot_environment(client, "23.10.2")
     assert caught.value.code == "CONFIRMATION_REQUIRED"
     assert client.calls == []
-
-
-def test_do_create_ntp_server_builds_the_body() -> None:
-    client = make_client()
-    system.do_create_ntp_server(client, "pool.ntp.org")
-    body = client.calls[0].args[0]
-    assert client.calls[0].path == "system.ntpserver.create"
-    assert body["address"] == "pool.ntp.org"

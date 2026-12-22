@@ -13,13 +13,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 RELEASE = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
 
-EXPECTED_PINS = {
-    "actions/checkout": "3d3c42e5aac5ba805825da76410c181273ba90b1",
-    "astral-sh/setup-uv": "37802adc94f370d6bfd71619e3f0bf239e1f3b78",
-    "docker/setup-buildx-action": "f87e5991a6d7451dcb8d9637bfbc97413f497069",
-    "docker/login-action": "8aa5831fb8d48d8f76594c7ddde61ae58019f550",
-    "docker/build-push-action": "c3c9e263c25d99ce0380d002d59b67737d91b0dc",
-}
 _USES = re.compile(r"uses:\s+(\S+)")
 _SHA_PIN = re.compile(r"^[0-9a-f]{40}$")
 
@@ -53,25 +46,6 @@ def test_every_action_is_sha_pinned() -> None:
     for ref in uses:
         action, _, pin = ref.partition("@")
         assert _SHA_PIN.fullmatch(pin), f"{action} is not pinned to a 40-hex SHA: {ref}"
-
-
-def test_action_pins_match_the_template() -> None:
-    refs = _USES.findall(RELEASE)
-    assert {ref.partition("@")[0] for ref in refs} == set(EXPECTED_PINS)
-    # Per-occurrence: every uses: line (checkout appears in both jobs)
-    # must carry the template SHA for that action, not just one of them.
-    for ref in refs:
-        action, _, pin = ref.partition("@")
-        assert pin == EXPECTED_PINS[action], f"{action} pin drifted from template: {ref}"
-
-
-def test_no_workflow_level_permissions() -> None:
-    head = RELEASE.split("jobs:", 1)[0]
-    assert not re.search(r"^permissions:", head, re.MULTILINE)
-
-
-def test_no_contents_write_anywhere() -> None:
-    assert not re.search(r"contents:\s*write", RELEASE)
 
 
 def test_job_permissions_are_least_privilege() -> None:

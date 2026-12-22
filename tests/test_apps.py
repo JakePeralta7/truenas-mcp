@@ -45,8 +45,9 @@ def test_list_outdated_app_images_aggregates_every_app() -> None:
     )
     runtime.set_client(client)
 
-    call_tool("list_outdated_app_images", {})
+    result = call_tool("list_outdated_app_images", {})
 
+    assert result.structured_content == {"result": ["image:1"]}
     app_names = [call.args[0] for call in client.calls if call.path == "app.outdated_docker_images"]
     assert app_names == ["plex", "sonarr"]
 
@@ -75,9 +76,10 @@ def test_delete_app_requires_confirmation() -> None:
     client = make_client()
     runtime.set_client(client)
 
-    with pytest.raises(ToolError):
+    with pytest.raises(ToolError) as caught:
         call_tool("delete_app", {"name": "plex"})
 
+    assert "CONFIRMATION_REQUIRED" in str(caught.value)
     assert client.calls == []
 
 
@@ -127,31 +129,6 @@ def test_do_get_app_latest_accepts_a_dict_response() -> None:
     client = make_client(responses={"app.latest": {"name": "plex", "version": "1"}})
     assert app.do_get_app_latest(client, "plex") == {"name": "plex", "version": "1"}
     assert client.calls[0].path == "app.latest"
-
-
-def test_do_list_outdated_app_images_collects_per_app() -> None:
-    client = make_client(
-        rows={"app": [{"name": "plex"}, {"name": "jellyfin"}]},
-        responses={"app.outdated_docker_images": ["img:tag"]},
-    )
-    assert app.do_list_outdated_app_images(client) == ["img:tag"]
-    seen = [c.args for c in client.calls if c.path == "app.outdated_docker_images"]
-    assert seen == [("plex",), ("jellyfin",)]
-
-
-def test_do_start_app_sends_the_name() -> None:
-    client = make_client()
-    app.do_start_app(client, "plex")
-    assert client.calls[0].path == "app.start"
-    assert client.calls[0].args == ("plex",)
-
-
-def test_do_delete_app_requires_confirmation_directly() -> None:
-    client = make_client()
-    with pytest.raises(runtime.TruenasMcpError) as caught:
-        app.do_delete_app(client, "plex")
-    assert caught.value.code == "CONFIRMATION_REQUIRED"
-    assert client.calls == []
 
 
 def test_do_app_registry_create_builds_the_body() -> None:

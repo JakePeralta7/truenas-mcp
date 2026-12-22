@@ -15,8 +15,9 @@ def test_read_file_uses_download_and_decodes() -> None:
     client.download_data["filesystem.get"] = b"hello\n"
     runtime.set_client(client)
 
-    call_tool("read_file", {"path": "/mnt/tank/hello.txt"})
+    result = call_tool("read_file", {"path": "/mnt/tank/hello.txt"})
 
+    assert result.structured_content == {"result": "hello\n"}
     assert client.calls[0].kind == "download"
     assert client.calls[0].path == "filesystem.get"
 
@@ -36,9 +37,10 @@ def test_write_file_requires_confirmation() -> None:
     client = make_client()
     runtime.set_client(client)
 
-    with pytest.raises(ToolError):
+    with pytest.raises(ToolError) as caught:
         call_tool("write_file", {"path": "/mnt/tank/a.txt", "data": "x"})
 
+    assert "CONFIRMATION_REQUIRED" in str(caught.value)
     assert client.calls == []
 
 
@@ -85,11 +87,15 @@ def test_get_acl_passes_simplified_and_resolve_ids() -> None:
 
 
 def test_get_acl_template_resolves_the_numeric_id() -> None:
-    client = make_client(rows={"filesystem.acltemplate": [{"id": 7, "name": "NFS4_OPEN"}]})
+    client = make_client(
+        rows={"filesystem.acltemplate": [{"id": 7, "name": "NFS4_OPEN"}]},
+        responses={"filesystem.acltemplate.get_instance": {"id": 7}},
+    )
     runtime.set_client(client)
 
-    call_tool("get_acl_template", {"name": "NFS4_OPEN"})
+    result = call_tool("get_acl_template", {"name": "NFS4_OPEN"})
 
+    assert result.structured_content == {"id": 7}
     assert client.calls[-1].path == "filesystem.acltemplate.get_instance"
     assert client.calls[-1].args == (7,)
 
@@ -146,32 +152,6 @@ def test_delete_acl_template_requires_confirmation() -> None:
 
 
 # --- Direct do_* layer: no MCP registration, no injected client ---
-
-
-def test_do_read_file_uses_download_and_decodes() -> None:
-    client = make_client()
-    client.download_data["filesystem.get"] = b"hello\n"
-    assert filesystem.do_read_file(client, "/mnt/tank/hello.txt") == "hello\n"
-    assert client.calls[0].kind == "download"
-    assert client.calls[0].path == "filesystem.get"
-
-
-def test_do_write_file_requires_confirmation_directly() -> None:
-    client = make_client()
-    with pytest.raises(runtime.TruenasMcpError) as caught:
-        filesystem.do_write_file(client, "/mnt/tank/a.txt", "x")
-    assert caught.value.code == "CONFIRMATION_REQUIRED"
-    assert client.calls == []
-
-
-def test_do_get_acl_template_resolves_the_numeric_id() -> None:
-    client = make_client(
-        rows={"filesystem.acltemplate": [{"id": 7, "name": "NFS4_OPEN"}]},
-        responses={"filesystem.acltemplate.get_instance": {"id": 7}},
-    )
-    assert filesystem.do_get_acl_template(client, "NFS4_OPEN") == {"id": 7}
-    assert client.calls[-1].path == "filesystem.acltemplate.get_instance"
-    assert client.calls[-1].args == (7,)
 
 
 def test_do_chown_requires_confirmation_directly() -> None:

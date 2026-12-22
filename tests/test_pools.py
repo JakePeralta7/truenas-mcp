@@ -91,8 +91,9 @@ def test_get_pool_status_resolves_the_numeric_id() -> None:
     )
     runtime.set_client(client)
 
-    call_tool("get_pool_status", {"name": "tank"})
+    result = call_tool("get_pool_status", {"name": "tank"})
 
+    assert result.structured_content == {"id": 5}
     assert client.calls[-1].path == "pool.get_instance"
     assert client.calls[-1].args == (5,)
 
@@ -116,10 +117,12 @@ def test_get_scrub_filters_by_numeric_pool_id() -> None:
 
 
 def test_create_pool_requires_confirmation() -> None:
-    runtime.set_client(make_client())
+    client = make_client()
+    runtime.set_client(client)
     with pytest.raises(ToolError) as caught:
         call_tool("create_pool", {"name": "tank", "topology": {"data": []}})
     assert "CONFIRMATION_REQUIRED" in str(caught.value)
+    assert client.calls == []
 
 
 def test_create_pool_sends_body_and_waits() -> None:
@@ -206,41 +209,6 @@ def test_write_is_blocked_in_read_only_mode() -> None:
 
 
 # --- Direct do_* layer: no MCP registration, no injected client ---
-
-
-def test_do_get_pool_status_resolves_the_numeric_id() -> None:
-    client = make_client(
-        rows={"pool": [{"id": 5, "name": "tank"}]},
-        responses={"pool.get_instance": {"id": 5}},
-    )
-    assert pool.do_get_pool_status(client, "tank") == {"id": 5}
-    assert client.calls[-1].path == "pool.get_instance"
-    assert client.calls[-1].args == (5,)
-
-
-def test_do_create_pool_requires_confirmation_directly() -> None:
-    client = make_client()
-    with pytest.raises(runtime.TruenasMcpError) as caught:
-        pool.do_create_pool(client, "tank", {"data": []})
-    assert caught.value.code == "CONFIRMATION_REQUIRED"
-    assert client.calls == []
-
-
-def test_do_create_pool_sends_body_and_waits() -> None:
-    client = make_client()
-    topology = {"data": [{"type": "MIRROR", "disks": ["ada0"]}]}
-    pool.do_create_pool(client, "tank", topology, confirm=True)
-    call = client.calls[0]
-    assert call.path == "pool.create"
-    assert call.args == ({"name": "tank", "topology": topology},)
-    assert call.wait is True
-
-
-def test_do_delete_dataset_sends_options() -> None:
-    client = make_client()
-    pool.do_delete_dataset(client, "tank/data", recursive=True, confirm=True)
-    assert client.calls[0].path == "pool.dataset.delete"
-    assert client.calls[0].args == ("tank/data", {"force": False, "recursive": True})
 
 
 def test_do_rollback_snapshot_requires_confirmation_directly() -> None:

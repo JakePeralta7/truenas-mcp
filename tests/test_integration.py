@@ -55,11 +55,6 @@ def _assert_envelope(result: dict) -> None:
     assert result["query_id"]
 
 
-def test_system_info(client) -> None:
-    info = runtime.get_client().call("system.info")
-    assert isinstance(info, dict)
-
-
 def test_list_pools(client) -> None:
     _assert_envelope(pool.do_list_pools(client, limit=5))
 

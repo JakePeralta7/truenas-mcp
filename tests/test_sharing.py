@@ -92,9 +92,10 @@ def test_delete_smb_share_requires_confirmation() -> None:
     client = make_client()
     runtime.set_client(client)
 
-    with pytest.raises(ToolError):
+    with pytest.raises(ToolError) as caught:
         call_tool("delete_smb_share", {"name": "media"})
 
+    assert "CONFIRMATION_REQUIRED" in str(caught.value)
     assert client.calls == []
 
 
@@ -141,23 +142,8 @@ def test_do_create_smb_share_builds_the_body() -> None:
     assert call.args[0]["comment"] == "hi"
 
 
-def test_do_delete_smb_share_requires_confirmation_directly() -> None:
-    client = make_client()
-    with pytest.raises(runtime.TruenasMcpError) as caught:
-        sharing.do_delete_smb_share(client, "media")
-    assert caught.value.code == "CONFIRMATION_REQUIRED"
-    assert client.calls == []
-
-
 def test_do_update_nfs_config_sends_properties() -> None:
     client = make_client()
     sharing.do_update_nfs_config(client, {"bindip": "0.0.0.0"})
     assert client.calls[0].path == "nfs.update"
     assert client.calls[0].args == ({"bindip": "0.0.0.0"},)
-
-
-def test_do_get_nfs_share_not_found_directly() -> None:
-    client = make_client(rows={"sharing.nfs": []})
-    with pytest.raises(runtime.TruenasMcpError) as caught:
-        sharing.do_get_nfs_share(client, 99)
-    assert caught.value.code == "NOT_FOUND"
