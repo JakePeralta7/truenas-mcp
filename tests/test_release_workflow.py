@@ -49,6 +49,9 @@ def test_every_action_is_sha_pinned() -> None:
 
 
 def test_job_permissions_are_least_privilege() -> None:
+    # No workflow-level permissions block: every job must declare its own.
+    head = RELEASE.split("jobs:", 1)[0]
+    assert not re.search(r"^permissions:", head, re.MULTILINE)
     assert _job_permissions("test") == {"contents": "read"}
     assert _job_permissions("docker") == {
         "contents": "read",

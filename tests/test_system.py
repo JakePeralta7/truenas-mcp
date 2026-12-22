@@ -71,12 +71,13 @@ def test_get_disk_info_picks_the_disk_by_name() -> None:
 def test_get_disk_temperature_alerts_defaults_to_every_disk() -> None:
     client = make_client(
         rows={"disk": [{"name": "sda"}, {"name": "sdb"}]},
-        responses={"disk.temperature_alerts": []},
+        responses={"disk.temperature_alerts": [{"disk": "sda"}]},
     )
     runtime.set_client(client)
 
-    call_tool("get_disk_temperature_alerts", {})
+    result = call_tool("get_disk_temperature_alerts", {})
 
+    assert result.structured_content == {"result": [{"disk": "sda"}]}
     assert client.calls[-1].path == "disk.temperature_alerts"
     assert client.calls[-1].args == (["sda", "sdb"],)
 
@@ -124,6 +125,7 @@ def test_create_ntp_server_builds_body() -> None:
 
     call_tool("create_ntp_server", {"address": "pool.ntp.org"})
 
+    assert client.calls[0].path == "system.ntpserver.create"
     body = client.calls[0].args[0]
     assert body["address"] == "pool.ntp.org"
     assert body["iburst"] is True

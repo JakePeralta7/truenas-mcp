@@ -48,10 +48,12 @@ def test_create_user_builds_body() -> None:
 
 
 def test_delete_user_requires_confirmation() -> None:
-    runtime.set_client(make_client())
+    client = make_client()
+    runtime.set_client(client)
     with pytest.raises(ToolError) as caught:
         call_tool("delete_user", {"username": "alice"})
     assert "CONFIRMATION_REQUIRED" in str(caught.value)
+    assert client.calls == []
 
 
 def test_set_user_password_requires_confirmation() -> None:
