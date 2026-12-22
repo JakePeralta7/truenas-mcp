@@ -102,6 +102,7 @@ def test_app_registry_create_builds_body() -> None:
         {"url": "ghcr.io", "username": "alice", "password": "token"},
     )
 
+    assert client.calls[0].path == "app.registry.create"
     body = client.calls[0].args[0]
     assert body == {
         "url": "ghcr.io",
@@ -129,11 +130,3 @@ def test_do_get_app_latest_accepts_a_dict_response() -> None:
     client = make_client(responses={"app.latest": {"name": "plex", "version": "1"}})
     assert app.do_get_app_latest(client, "plex") == {"name": "plex", "version": "1"}
     assert client.calls[0].path == "app.latest"
-
-
-def test_do_app_registry_create_builds_the_body() -> None:
-    client = make_client()
-    app.do_app_registry_create(client, "https://ghcr.io", username="u", password="p")
-    body = client.calls[0].args[0]
-    assert client.calls[0].path == "app.registry.create"
-    assert body == {"url": "https://ghcr.io", "username": "u", "password": "p"}

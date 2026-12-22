@@ -39,8 +39,13 @@ def test_get_system_security_info_combines_config_and_fips() -> None:
     )
     runtime.set_client(client)
 
-    call_tool("get_system_security_info", {})
+    result = call_tool("get_system_security_info", {})
 
+    assert result.structured_content == {
+        "config": {"id": 1},
+        "fips_available": True,
+        "fips_enabled": False,
+    }
     assert [call.path for call in client.calls] == [
         "system.security.config",
         "system.security.info.fips_available",
@@ -62,8 +67,9 @@ def test_get_disk_info_picks_the_disk_by_name() -> None:
     client = make_client(responses={"device.get_info": {"sda": {"name": "sda", "size": 1}}})
     runtime.set_client(client)
 
-    call_tool("get_disk_info", {"name": "sda"})
+    result = call_tool("get_disk_info", {"name": "sda"})
 
+    assert result.structured_content == {"name": "sda", "size": 1}
     assert client.calls[0].path == "device.get_info"
     assert client.calls[0].args == ({"type": "DISK"},)
 
@@ -141,24 +147,6 @@ def test_list_system_country_choices_returns_a_mapping() -> None:
 
 
 # --- Direct do_* layer: no MCP registration, no injected client ---
-
-
-def test_do_get_system_security_info_combines_config_and_fips() -> None:
-    client = make_client(
-        responses={
-            "system.security.config": {"id": 1},
-            "system.security.info.fips_available": True,
-            "system.security.info.fips_enabled": False,
-        }
-    )
-    result = system.do_get_system_security_info(client)
-    expected = {"config": {"id": 1}, "fips_available": True, "fips_enabled": False}
-    assert result == expected
-
-
-def test_do_get_disk_info_picks_the_disk_by_name() -> None:
-    client = make_client(responses={"device.get_info": {"ada0": {"serial": "XYZ"}}})
-    assert system.do_get_disk_info(client, "ada0") == {"serial": "XYZ"}
 
 
 def test_do_activate_boot_environment_requires_confirmation_directly() -> None:

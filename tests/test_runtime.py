@@ -5,7 +5,9 @@ from __future__ import annotations
 import logging
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
@@ -89,50 +91,59 @@ def test_correlation_id_is_set_during_call_and_reset_after() -> None:
     assert runtime.get_correlation_id() is None
 
 
-def test_sensitive_arguments_are_redacted(
+def _keyword_secrets(username: str, password: str, data: str) -> str:
+    return "ok"
+
+
+def _positional_secrets(username: str, password: str) -> str:
+    return "ok"
+
+
+def _mixed_secrets(dataset: str, private_key: str) -> str:
+    return "ok"
+
+
+@pytest.mark.parametrize(
+    ("fn", "args", "kwargs", "expected"),
+    [
+        pytest.param(
+            _keyword_secrets,
+            ("admin",),
+            {"password": "hunter2", "data": "file contents"},
+            {"username": "admin", "password": "[REDACTED]", "data": "[REDACTED]"},
+            id="keyword-secrets",
+        ),
+        pytest.param(
+            _positional_secrets,
+            ("admin", "hunter2"),
+            {},
+            {"username": "admin", "password": "[REDACTED]"},
+            id="positional-secret",
+        ),
+        pytest.param(
+            _mixed_secrets,
+            ("tank/data", "-----BEGIN KEY-----"),
+            {},
+            {"dataset": "tank/data", "private_key": "[REDACTED]"},
+            id="non-secret-kept",
+        ),
+    ],
+)
+def test_arguments_are_redacted(
     caplog: pytest.LogCaptureFixture,
+    fn: Callable[..., str],
+    args: tuple[Any, ...],
+    kwargs: dict[str, Any],
+    expected: dict[str, str],
 ) -> None:
     caplog.set_level(logging.DEBUG, logger="truenas_mcp.runtime")
+    tool = runtime.truenas_errors(fn)
 
-    @runtime.truenas_errors
-    def tool(username: str, password: str, data: str) -> str:
-        return "ok"
+    assert tool(*args, **kwargs) == "ok"
 
-    assert tool("admin", "hunter2", "file contents") == "ok"
     safe_args = next(record.safe_args for record in caplog.records if hasattr(record, "safe_args"))
-    assert safe_args["username"] == "admin"
-    assert safe_args["password"] == "[REDACTED]"
-    assert safe_args["data"] == "[REDACTED]"
+    assert safe_args == expected
     assert "hunter2" not in str(safe_args)
-
-
-def test_positional_arguments_are_redacted(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    caplog.set_level(logging.DEBUG, logger="truenas_mcp.runtime")
-
-    @runtime.truenas_errors
-    def tool(username: str, password: str) -> str:
-        return "ok"
-
-    tool("admin", "hunter2")
-    safe_args = next(record.safe_args for record in caplog.records if hasattr(record, "safe_args"))
-    assert safe_args["password"] == "[REDACTED]"
-
-
-def test_non_secret_arguments_are_kept(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    caplog.set_level(logging.DEBUG, logger="truenas_mcp.runtime")
-
-    @runtime.truenas_errors
-    def tool(dataset: str, private_key: str) -> str:
-        return "ok"
-
-    tool("tank/data", "-----BEGIN KEY-----")
-    safe_args = next(record.safe_args for record in caplog.records if hasattr(record, "safe_args"))
-    assert safe_args["dataset"] == "tank/data"
-    assert safe_args["private_key"] == "[REDACTED]"
 
 
 def test_correlation_filter_fills_missing_field() -> None:

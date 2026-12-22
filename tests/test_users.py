@@ -38,12 +38,19 @@ def test_create_user_builds_body() -> None:
 
     call_tool(
         "create_user",
-        {"username": "alice", "full_name": "Alice", "password": "s3cret"},
+        {
+            "username": "alice",
+            "full_name": "Alice",
+            "password": "s3cret",
+            "email": "a@example.com",
+        },
     )
 
     body = client.calls[0].args[0]
     assert body["username"] == "alice"
     assert body["password"] == "s3cret"
+    assert body["shell"] == "/bin/sh"
+    assert body["email"] == "a@example.com"
     assert body["locked"] is False
 
 
@@ -115,13 +122,3 @@ def test_do_get_user_returns_the_row() -> None:
     client = make_client(rows={"user": [{"username": "root"}]})
     assert user.do_get_user(client, "root") == {"username": "root"}
     assert client.calls[0].args[0] == [["username", "=", "root"]]
-
-
-def test_do_create_user_builds_the_body() -> None:
-    client = make_client()
-    user.do_create_user(client, "alice", "Alice", "pw", email="a@example.com")
-    body = client.calls[0].args[0]
-    assert client.calls[0].path == "user.create"
-    assert body["username"] == "alice"
-    assert body["shell"] == "/bin/sh"
-    assert body["email"] == "a@example.com"

@@ -111,24 +111,23 @@ def test_get_acl_template_by_path_sends_a_payload() -> None:
     assert result.structured_content == {"result": [{"name": "NFS4_OPEN"}]}
 
 
-def test_stat_is_available_in_read_only_mode() -> None:
+@pytest.mark.parametrize(
+    ("tool", "arguments", "expected_path"),
+    [
+        ("stat", {"path": "/mnt/tank/a.txt"}, "filesystem.stat"),
+        ("get_acl", {"path": "/mnt/tank"}, "filesystem.getacl"),
+    ],
+)
+def test_read_tools_are_available_in_read_only_mode(
+    tool: str, arguments: dict[str, object], expected_path: str
+) -> None:
     client = make_client(responses={"filesystem.stat": {"size": 1}})
     runtime.set_client(client)
     runtime.set_read_only(True)
 
-    call_tool("stat", {"path": "/mnt/tank/a.txt"})
+    call_tool(tool, arguments)
 
-    assert client.calls[0].path == "filesystem.stat"
-
-
-def test_get_acl_is_read_only() -> None:
-    client = make_client()
-    runtime.set_client(client)
-    runtime.set_read_only(True)
-
-    call_tool("get_acl", {"path": "/mnt/tank"})
-
-    assert client.calls[0].path == "filesystem.getacl"
+    assert client.calls[0].path == expected_path
 
 
 def test_mkdir_sends_options() -> None:

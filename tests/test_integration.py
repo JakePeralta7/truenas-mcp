@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from collections.abc import Callable
 
 import pytest
 
@@ -55,40 +56,33 @@ def _assert_envelope(result: dict) -> None:
     assert result["query_id"]
 
 
-def test_list_pools(client) -> None:
-    _assert_envelope(pool.do_list_pools(client, limit=5))
-
-
-def test_list_datasets(client) -> None:
-    _assert_envelope(pool.do_list_datasets(client, limit=5))
-
-
-def test_list_disks(client) -> None:
-    _assert_envelope(system.do_list_disks(client, limit=5))
-
-
-def test_list_interfaces(client) -> None:
-    _assert_envelope(system.do_list_interfaces(client, limit=5))
-
-
-def test_list_smb_shares(client) -> None:
-    _assert_envelope(sharing.do_list_smb_shares(client, limit=5))
-
-
-def test_list_nfs_shares(client) -> None:
-    _assert_envelope(sharing.do_list_nfs_shares(client, limit=5))
-
-
-def test_list_users(client) -> None:
-    _assert_envelope(user.do_list_users(client, limit=5))
-
-
-def test_list_vms(client) -> None:
-    _assert_envelope(vm.do_list_vms(client, limit=5))
-
-
-def test_list_apps(client) -> None:
-    _assert_envelope(app.do_list_apps(client, limit=5))
+@pytest.mark.parametrize(
+    "list_call",
+    [
+        pool.do_list_pools,
+        pool.do_list_datasets,
+        system.do_list_disks,
+        system.do_list_interfaces,
+        sharing.do_list_smb_shares,
+        sharing.do_list_nfs_shares,
+        user.do_list_users,
+        vm.do_list_vms,
+        app.do_list_apps,
+    ],
+    ids=[
+        "pools",
+        "datasets",
+        "disks",
+        "interfaces",
+        "smb_shares",
+        "nfs_shares",
+        "users",
+        "vms",
+        "apps",
+    ],
+)
+def test_list_tools_return_the_envelope(client, list_call: Callable[..., dict]) -> None:
+    _assert_envelope(list_call(client, limit=5))
 
 
 _NO_ARG_READ_TOOLS = [

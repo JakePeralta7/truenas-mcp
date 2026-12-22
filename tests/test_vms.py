@@ -101,6 +101,7 @@ def test_create_vm_builds_body() -> None:
     assert body["name"] == "ubuntu"
     assert body["vcpus"] == 4
     assert body["memory"] == 4096
+    assert body["bootloader"] == "UEFI"
 
 
 def test_delete_vm_requires_confirmation() -> None:
@@ -124,15 +125,6 @@ def test_do_get_vm_returns_the_row() -> None:
     client = make_client(rows={"vm": [{"name": "ubuntu"}]})
     assert vm.do_get_vm(client, "ubuntu") == {"name": "ubuntu"}
     assert client.calls[0].args[0] == [["name", "=", "ubuntu"]]
-
-
-def test_do_create_vm_builds_the_body_with_defaults() -> None:
-    client = make_client()
-    vm.do_create_vm(client, "ubuntu", vcpus=4, memory=4096)
-    body = client.calls[0].args[0]
-    assert client.calls[0].path == "vm.create"
-    assert body["bootloader"] == "UEFI"
-    assert body["vcpus"] == 4
 
 
 def test_do_vm_device_delete_sends_vm_and_device() -> None:
