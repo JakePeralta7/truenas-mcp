@@ -84,7 +84,7 @@ inline `python -c "..."` quoting.
 - `pool.dataset.snapshot_query` is gone (use `pool.snapshot.query`); `system.security.info` is a
   namespace (`fips_available`/`fips_enabled`).
 
-## Config / env
+## Config / env conventions
 
 - `.env.example` canonical; never print/commit secrets. `load_settings(env)` accepts a mapping so
   tests don't monkeypatch `os.environ`.
