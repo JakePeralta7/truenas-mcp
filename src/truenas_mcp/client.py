@@ -23,7 +23,7 @@ from pytruenas.auth import Credentials
 from truenas_mcp import runtime
 
 if TYPE_CHECKING:
-    from truenas_mcp.server import Settings
+    from truenas_mcp.settings import Settings
 
 
 @dataclass(frozen=True)

@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from truenas_mcp import helpers, runtime, server
+from truenas_mcp.settings import load_settings
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "truenas_mcp"
@@ -329,7 +330,7 @@ def test_env_contract() -> None:
 
 def test_boot_check_with_env_example() -> None:
     env = dict(re.findall(r"^([A-Z][A-Z0-9_]*)=(.*)$", ENV_EXAMPLE, re.MULTILINE))
-    settings = server.load_settings(env)
+    settings = load_settings(env)
     assert settings.url == "wss://nas.example.com/api/current"
     assert settings.read_only is True
     assert settings.max_rows == 1000

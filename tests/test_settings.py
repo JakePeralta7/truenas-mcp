@@ -6,7 +6,7 @@ import dataclasses
 
 import pytest
 
-from truenas_mcp.server import load_settings
+from truenas_mcp.settings import load_settings
 
 BASE = {
     "TRUENAS_URL": "wss://nas.invalid/api/current",

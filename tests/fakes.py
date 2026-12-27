@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from truenas_mcp import runtime
-from truenas_mcp.server import Settings
+from truenas_mcp.settings import Settings
 
 
 @dataclass

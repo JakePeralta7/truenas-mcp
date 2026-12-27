@@ -31,9 +31,11 @@ piped to `python -` over inline `python -c "..."` quoting.
   `ensure_writes_allowed`, the log-safe argument/error helpers, and the
   `truenas_errors` decorator. Helpers import this module; it imports no
   helpers, so there is no cycle.
-- `src/truenas_mcp/server.py` — `load_settings(env)` → frozen `Settings` →
+- `src/truenas_mcp/settings.py` — `load_settings(env)` → frozen `Settings`.
+  `api_key` is `field(repr=False)`.
+- `src/truenas_mcp/server.py` — thin entrypoint: `load_settings` →
   `create_client` → stderr logging → `register_helpers(read_only)` →
-  `mcp.run(transport="stdio")`. `api_key` is `field(repr=False)`.
+  `mcp.run(transport="stdio")`.
 - `src/truenas_mcp/client.py` — the ONLY module that imports `pytruenas`. It
   owns the positional call conventions, job waiting, timeout, pagination
   clamping, download/upload, and the read-only write gate.

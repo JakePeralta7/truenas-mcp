@@ -27,7 +27,7 @@ import pytest
 from truenas_mcp import runtime
 from truenas_mcp.client import create_client
 from truenas_mcp.helpers import app, pool, sharing, system, user, vm
-from truenas_mcp.server import load_settings
+from truenas_mcp.settings import load_settings
 
 pytestmark = [
     pytest.mark.integration,
